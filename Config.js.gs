@@ -72,6 +72,29 @@ var EJES_CLASIF = [
 ];
 var SEP_CLASIF = ' › ';   // separa Dimensión › Subdimensión en el valor guardado
 
+// ====== URPITO (etapa 2): FODA y MPC como contexto y destino de propuestas ===
+var URPITO_URL = 'https://urpito-visor.patrick-villanueva.workers.dev';
+// Tablas del FODA. Los registros EXISTENTES no se modifican desde VISOR: tienen
+// campos de relación y escribir por REST los borraría. Solo se crean nuevos.
+var FODA = {
+  amenaza:     { entity:'ddLmklpYHlqOGGWRauyf8c', prefijo:'A', codigo:'cmtZbIW49jEOoKoCkwesmH', texto:'csxcxdTCjldl3dTr4Fqmk0', evidencia:'dcSda5exvnWRyiuWBdVmk8' },
+  oportunidad: { entity:'cCn3pdNt9odOogW4euW5Xw', prefijo:'O', codigo:'aDgqxdLenpDiKraJy_nSkc', texto:'cIW7FdOLbcQBLOW7pcTsOB', evidencia:'ddNCkVW7XeDPtcQezvWRjt' },
+  debilidad:   { entity:'a5W6vwW4ndVOkkWQtdM8kg', prefijo:'D', codigo:'clWPLGWRrfW4pdP8kMbmoT', texto:'cBW5VdPMncGQTNumoVWRCw', evidencia:'cCW5L8WQfkW73cISoVoCkx' }
+};
+// Campos de la MPC que se llenan al crear un registro propuesto por Urpito.
+var FMPC_ALTA = {
+  evaluador:  'bjpM7cPSjiWRO5WPVdJ8kk',
+  cargo:      'cBuHK6WRDdRQGZWOFdSSk_',
+  fce:        'cYW6iXW4rcU4kce8kAwCoz',
+  kpi:        'ddUX_dNxziWRGhW6NdGImn',
+  competidor: 'aDW5rgW7LdRyypWPqiyCoB',
+  nivel:      'cqW4DEiNfcVzepvW3cSSkc',
+  implemento: 'dcISkYuCnmWPxcGN_cVsTo',
+  deberia:    'dcKYaCfbLkWO9AWOfeW4Xs',
+  proyecta:   'dcN3FdUSjaWRxcMt7cVCks',
+  respuesta:  'cGdtqBWPnpW53cKxycWQjg'
+};
+
 // Carpeta de Drive donde se guardan los adjuntos (la misma del original).
 var DRIVE_FOLDER_ID = '1rYHfTiHCKmY-zHRQK6sWSop1RvX75J4d';
 
@@ -128,7 +151,8 @@ var F = {
   clas_estado:        'cYwWmeeSnfWPRcSCoZzCoa',
   clas_justif:        'ddVCkKq8ncW4eZjxRcTmo2',
   clas_por:           'cpDCovFSniiykNF3mvdLSj',
-  clas_fecha:         'cYFvfEWRHcKioiWRC1jCkV'
+  clas_fecha:         'cYFvfEWRHcKioiWRC1jCkV',
+  clas_foda:          'c1WODqA8nbEOoSs8oyamoQ'   // códigos del FODA vinculados (A18 | O22)
 };
 // Mapa inverso field_id -> nombre, para leer las respuestas de QuintaDB.
 var F_INV = (function(){ var o={}; for (var k in F) o[F[k]] = k; return o; })();
@@ -280,6 +304,9 @@ function doGet(e) {
   if (params.catalogo_dims) {               // catálogo completo de ejes/dimensiones/subdimensiones
     return jsonp(cb, obtenerCatalogoDimensiones(params.fresco === '1'));
   }
+  if (params.contexto_urpito) {             // contexto que Urpito necesita para analizar
+    return jsonp(cb, obtenerContextoUrpito(params.fresco === '1'));
+  }
   if (params.clasif_guardar) {              // guardar la clasificación aprobada de una noticia
     return jsonp(cb, withLock(function(){
       var d = JSON.parse(decodeURIComponent(params.clasif_guardar));
@@ -369,6 +396,10 @@ function doPost(e) {
     // Guardar clasificación por POST (la justificación puede ser larga)
     if (data.accion === 'guardarClasificacion') {
       return jsonp(cb, withLock(function(){ return guardarClasificacion(data.clasificacion); }));
+    }
+    // Aprobar (total o parcialmente) el análisis de Urpito sobre una noticia
+    if (data.accion === 'aprobarAnalisisUrpito') {
+      return jsonp(cb, withLock(function(){ return aprobarAnalisisUrpito(data.aprobacion); }));
     }
     return jsonp(cb, {ok:false, error:'acción no reconocida'});
   } catch (ex) {
@@ -496,7 +527,8 @@ function quintaRecordToNorma(rec) {
       estado:        g('clas_estado')  || 'Sin clasificar',
       justificacion: g('clas_justif')  || '',
       por:           g('clas_por')     || '',
-      fecha:         g('clas_fecha')   || ''
+      fecha:         g('clas_fecha')   || '',
+      foda:          g('clas_foda')    || ''
     }
   };
 }
@@ -1533,6 +1565,165 @@ function guardarClasificacion(d) {
   var code = resp.getResponseCode();
   if (code >= 200 && code < 300) return {ok:true, avisos: avisos};
   return {ok:false, error:'HTTP '+code+': '+resp.getContentText()};
+}
+
+// ====== URPITO (etapa 2) =====================================================
+// Contexto que el VISOR envía a Urpito: catálogo de ejes, FODA y MPC.
+// Caché de 10 minutos; se invalida cuando se crea un registro nuevo.
+function obtenerContextoUrpito(fresco) {
+  var cache = CacheService.getScriptCache();
+  var KEY = 'contexto_urpito_v1';
+  if (!fresco) {
+    var c = cache.get(KEY);
+    if (c) { try { return JSON.parse(c); } catch(e){} }
+  }
+  var cat = obtenerCatalogoDimensiones(fresco);
+  var ejes = (cat.ejes || []).map(function(e){
+    return { campo: e.campo, eje: e.eje, dimensiones: e.dimensiones.map(function(d){
+      return { dimension: d.dimension, nota: d.nota || '',
+               subdimensiones: d.subdimensiones.map(function(s){ return s.nombre; }) };
+    }) };
+  });
+  function leerFoda(tipo) {
+    var cfg = FODA[tipo];
+    return leerTablaCompleta(cfg.entity).map(function(r){
+      var v = r.values || {};
+      return { codigo: limpiarTxt(v[cfg.codigo]).toUpperCase(), texto: limpiarTxt(v[cfg.texto]) };
+    }).filter(function(x){ return x.codigo && x.texto; })
+      .sort(function(a,b){ return numCodigo(a.codigo) - numCodigo(b.codigo); });
+  }
+  var mpc = leerTablaCompleta(ENTITY_MPC).map(function(r){
+    var v = r.values || {};
+    return { fce: limpiarTxt(v[FMPC.fce]), kpi: limpiarTxt(v[FMPC.kpi]).split('=')[0].trim(),
+             competidor: limpiarTxt(v[FMPC_ALTA.competidor]) };
+  }).filter(function(m){ return m.fce; });
+  var out = { ok: true, urpito: URPITO_URL, ejes: ejes,
+              amenazas: leerFoda('amenaza'), oportunidades: leerFoda('oportunidad'),
+              debilidades: leerFoda('debilidad'), mpc: mpc,
+              generado: Utilities.formatDate(new Date(), 'America/Lima', 'd/M/yyyy HH:mm') };
+  try { cache.put(KEY, JSON.stringify(out), 600); } catch(e){}
+  return out;
+}
+
+function numCodigo(cod) { return parseInt(String(cod).replace(/\D/g, ''), 10) || 0; }
+
+// Crea un registro en cualquier tabla (form-urlencoded, como guardarNorma).
+function crearRegistroQuinta(entityId, vals) {
+  var url = QUINTA_BASE + '/apps/' + APP_ID + '/dtypes.json';
+  var formData = 'rest_api_key=' + encodeURIComponent(getApiKey()) + '&entity_id=' + encodeURIComponent(entityId);
+  for (var fid in vals) formData += '&values[' + encodeURIComponent(fid) + ']=' + encodeURIComponent(vals[fid]);
+  var resp = UrlFetchApp.fetch(url, { method:'post', contentType:'application/x-www-form-urlencoded',
+                                      payload: formData, muteHttpExceptions:true });
+  var code = resp.getResponseCode();
+  return (code >= 200 && code < 300) ? {ok:true} : {ok:false, error:'HTTP '+code+': '+resp.getContentText()};
+}
+
+// Clave interna del nivel de riesgo (la misma que usa el VISOR).
+function claveRiesgo(idx) {
+  if (!idx) return 'ninguno';
+  if (idx >= 13) return 'critico';
+  if (idx >= 8) return 'inminente';
+  if (idx >= 4) return 'intermedio';
+  return 'bajo';
+}
+function etiquetaNivel(tipo, idx) {
+  if (!idx) return '';
+  if (tipo === 'riesgo') return { critico:'Riesgo Critico', inminente:'Riesgo Inminente', intermedio:'Riesgo Intermedio', bajo:'Riesgo Bajo' }[claveRiesgo(idx)];
+  if (idx >= 10) return 'Oportunidad Muy Alta';
+  if (idx >= 7) return 'Oportunidad Alta';
+  if (idx >= 4) return 'Oportunidad Media';
+  return 'Oportunidad Baja';
+}
+
+// Guarda lo que el administrador aprobó del análisis de Urpito.
+// a = { id, por, justificacion,
+//       clasificacion: { pestel:'Dim › Sub', ... },
+//       estrategica: { tipo:'riesgo'|'oportunidad'|'informativa', probabilidad, impacto } (opcional),
+//       foda_existentes: ['A18','O22'],
+//       foda_nuevos: [{ tipo:'amenaza'|'oportunidad'|'debilidad', texto }],
+//       mpc: { fce, kpi, competidor, nivel_competidor, que_implemento, ... } o null }
+function aprobarAnalisisUrpito(a) {
+  if (!a || !a.id) return {ok:false, error:'falta el id de la noticia'};
+  var recId = buscarRecordId(a.id);
+  if (!recId) return {ok:false, error:'noticia no encontrada'};
+  var avisos = [], creados = { foda: [], mpc: false };
+  var enlace = PORTAL_PUBLIC_URL + '?abrir=' + encodeURIComponent(a.id);
+  var titulo = '';
+  try { titulo = (obtenerNormas().filter(function(n){ return String(n.id) === String(a.id); })[0] || {}).titulo || ''; } catch(e){}
+  var evidencia = 'Detectado en el VISOR: «' + titulo + '» — ' + enlace;
+
+  // 1) Amenazas, oportunidades o debilidades NUEVAS (solo si el admin las marcó)
+  var nuevos = Array.isArray(a.foda_nuevos) ? a.foda_nuevos : [];
+  if (nuevos.length) {
+    var existentesPorTipo = {};
+    nuevos.forEach(function(n){
+      var cfg = FODA[n.tipo];
+      var texto = String(n.texto || '').trim();
+      if (!cfg || !texto) return;
+      if (!existentesPorTipo[n.tipo]) {
+        existentesPorTipo[n.tipo] = leerTablaCompleta(cfg.entity).map(function(r){
+          return numCodigo(limpiarTxt((r.values || {})[cfg.codigo]));
+        });
+      }
+      var siguiente = Math.max.apply(null, [0].concat(existentesPorTipo[n.tipo])) + 1;
+      var codigo = cfg.prefijo + siguiente;
+      var vals = {};
+      vals[cfg.codigo] = codigo;
+      vals[cfg.texto] = codigo + ': ' + texto.replace(/^[AOD]\d+:\s*/i, '');
+      vals[cfg.evidencia] = evidencia;
+      var r = crearRegistroQuinta(cfg.entity, vals);
+      if (r.ok) { creados.foda.push(codigo); existentesPorTipo[n.tipo].push(siguiente); }
+      else avisos.push('No se pudo crear ' + n.tipo + ' «' + texto.slice(0, 60) + '»: ' + r.error);
+    });
+  }
+
+  // 2) Registro MPC (solo si el admin lo marcó)
+  if (a.mpc && a.mpc.fce) {
+    var m = a.mpc, vm = {};
+    vm[FMPC_ALTA.evaluador]  = String(a.por || '');
+    vm[FMPC_ALTA.cargo]      = 'Administrador del VISOR (propuesta de Urpito aprobada)';
+    vm[FMPC_ALTA.fce]        = String(m.fce || '');
+    vm[FMPC_ALTA.kpi]        = String(m.kpi || '');
+    vm[FMPC_ALTA.competidor] = String(m.competidor || '');
+    if (m.nivel_competidor) vm[FMPC_ALTA.nivel] = String(m.nivel_competidor);
+    vm[FMPC_ALTA.implemento] = String(m.que_implemento || '') + '\n\nFuente: ' + evidencia;
+    vm[FMPC_ALTA.deberia]    = String(m.que_deberia_implementar || '');
+    vm[FMPC_ALTA.proyecta]   = String(m.amenaza_proyectada || 'no se cuenta con esta información');
+    vm[FMPC_ALTA.respuesta]  = String(m.respuesta_planificada || 'no se cuenta con esta información');
+    var rm = crearRegistroQuinta(ENTITY_MPC, vm);
+    if (rm.ok) creados.mpc = true; else avisos.push('No se pudo crear el registro MPC: ' + rm.error);
+  }
+
+  // 3) La noticia: clasificación, códigos FODA y, si vino, riesgo/oportunidad
+  var vals = {};
+  var cl = a.clasificacion || {};
+  EJES_CLASIF.forEach(function(e){ if (cl[e.campo] !== undefined) vals[F['clas_' + e.campo]] = String(cl[e.campo] || ''); });
+  var codigos = (Array.isArray(a.foda_existentes) ? a.foda_existentes : []).concat(creados.foda)
+    .map(function(x){ return String(x).toUpperCase().trim(); }).filter(Boolean);
+  vals[F.clas_foda]   = codigos.join(' | ');
+  vals[F.clas_estado] = 'Aprobada';
+  vals[F.clas_justif] = String(a.justificacion || '');
+  vals[F.clas_por]    = String(a.por || '');
+  vals[F.clas_fecha]  = Utilities.formatDate(new Date(), 'America/Lima', 'd/M/yyyy HH:mm');
+  if (a.estrategica) {
+    var t = String(a.estrategica.tipo || 'informativa');
+    var p = parseInt(a.estrategica.probabilidad, 10) || 0, i = parseInt(a.estrategica.impacto, 10) || 0;
+    if (t !== 'riesgo' && t !== 'oportunidad') { t = ''; p = 0; i = 0; }
+    var idx = p * i;
+    vals[F.tipo_ro]      = t;
+    vals[F.probabilidad] = p ? String(p) : '';
+    vals[F.impacto]      = i ? String(i) : '';
+    vals[F.indice_ro]    = idx ? String(idx) : '';
+    vals[F.nivel_ro]     = t ? etiquetaNivel(t, idx) : '';
+    vals[F.riesgo]       = t === 'riesgo' ? claveRiesgo(idx) : 'ninguno';
+  }
+  var url = QUINTA_BASE + '/apps/' + APP_ID + '/dtypes/' + recId + '.json';
+  var resp = UrlFetchApp.fetch(url, { method:'put', contentType:'application/json',
+    payload: JSON.stringify({ rest_api_key: getApiKey(), values: vals }), muteHttpExceptions:true });
+  var code = resp.getResponseCode();
+  if (creados.foda.length || creados.mpc) { try { CacheService.getScriptCache().remove('contexto_urpito_v1'); } catch(e){} }
+  if (code >= 200 && code < 300) return { ok:true, creados: creados, foda: codigos, avisos: avisos, fecha: vals[F.clas_fecha] };
+  return { ok:false, error:'HTTP '+code+': '+resp.getContentText(), creados: creados, avisos: avisos };
 }
 
 // Prueba manual desde el editor de Apps Script: muestra el catálogo en el registro.

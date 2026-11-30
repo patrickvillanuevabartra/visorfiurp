@@ -324,6 +324,50 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .confirm-ok.confirm-ok-primary{background:#DBEAFE;border-color:#BFDBFE;color:var(--blue);}
 .confirm-cancel{padding:11px 28px;border-radius:8px;background:var(--surface);border:1px solid var(--border);color:var(--muted);font-size:16px;cursor:pointer;font-family:"IBM Plex Sans",sans-serif;}
 /* ===== TABLET (hasta 900px) ===== */
+/* ===== Urpito: reporte de análisis y clasificación ===== */
+.urp-modal{width:880px;font-size:17px;}
+.urp-intro{background:#F0FDF4;border:1px solid #BBF7D0;border-left:4px solid #0f8f5e;border-radius:10px;padding:14px 16px;margin-bottom:14px;line-height:1.55;}
+.urp-resumen{font-size:18px;font-weight:600;color:var(--primary);margin:0 0 14px;line-height:1.5;}
+.urp-aviso{background:var(--warning-light);border:1px solid var(--gold-border);color:var(--warning-text);border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:16px;}
+.urp-aviso ul{margin:6px 0 0 20px;padding:0;}
+.urp-aviso-err{background:#FEE2E2;border-color:#FECDD3;color:#991B1B;}
+.urp-sec{border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin-bottom:16px;background:white;}
+.urp-sec-t{font-size:19px;font-weight:700;color:var(--primary);margin-bottom:6px;}
+.urp-nota{font-size:15px;color:var(--muted);margin:2px 0 10px;line-height:1.45;font-weight:400;}
+.urp-eje{padding:12px 0;border-top:1px dashed var(--border);}
+.urp-eje-t{font-weight:700;font-size:17px;display:block;}
+.urp-modal select,.urp-modal input,.urp-modal textarea{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border);font-size:17px;font-family:inherit;color:var(--text);background:white;box-sizing:border-box;}
+.urp-modal textarea{resize:vertical;margin-bottom:10px;}
+.urp-modal label{font-size:16px;font-weight:600;color:var(--text);display:block;margin:6px 0 4px;}
+.urp-porque{font-size:15px;color:#475569;background:var(--surface);border-radius:8px;padding:8px 12px;margin-top:8px;line-height:1.45;}
+.urp-mal{font-size:15px;color:#B91C1C;margin-top:6px;}
+.urp-fila{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin-bottom:8px;}
+.urp-nivel{border:1px solid var(--border);border-radius:9px;padding:10px 14px;margin:6px 0;font-size:17px;color:var(--muted);}
+.urp-check{display:flex !important;align-items:flex-start;gap:10px;font-weight:600;margin-top:10px !important;cursor:pointer;}
+.urp-check input{width:22px !important;height:22px;flex:0 0 22px;margin-top:2px;}
+.urp-hall{border-top:1px dashed var(--border);padding:12px 0;}
+.urp-hall-cab{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px;}
+.urp-hall-txt{font-size:17px;line-height:1.5;}
+.urp-b{display:inline-block;font-size:14px;font-weight:700;padding:3px 11px;border-radius:20px;}
+.urp-b-ame{background:#FEE2E2;color:#B91C1C;}
+.urp-b-opo{background:#DCFCE7;color:#15803D;}
+.urp-b-deb{background:#FEF9C3;color:#92400E;}
+.urp-b-exist{background:#EDE9FE;color:#6D28D9;}
+.urp-b-nueva{background:#FFF7ED;color:#C2410C;}
+.urp-vacio{color:var(--muted);font-size:16px;padding:6px 0;}
+.urp-pie{font-size:14px;color:var(--subtle);margin:4px 0 12px;}
+.urp-cargando{text-align:center;padding:36px 10px;font-size:18px;color:var(--primary);}
+.urp-giro{width:46px;height:46px;border:5px solid #D1FAE5;border-top-color:#0f8f5e;border-radius:50%;margin:0 auto 16px;animation:urpGiro 1s linear infinite;}
+@keyframes urpGiro{to{transform:rotate(360deg);}}
+.ibt-urp{background:#F0FDF4;border-color:#BBF7D0;color:#0f8f5e;}
+.clas-franja{margin:0 18px 16px;border:1px solid #BBF7D0;background:#F8FFFB;border-radius:12px;padding:14px 18px;}
+.clas-pend{border-style:dashed;background:var(--surface);color:var(--muted);font-size:16px;border-color:var(--border);}
+.clas-tit{font-size:17px;font-weight:700;color:#0f8f5e;margin-bottom:8px;}
+.clas-fila{display:flex;flex-wrap:wrap;gap:4px 14px;padding:6px 0;border-top:1px solid #E7F6EE;font-size:16px;}
+.clas-eje{min-width:200px;color:var(--muted);font-weight:600;}
+.clas-val{flex:1;color:var(--text);}
+.clas-pie{font-size:14px;color:var(--subtle);margin-top:8px;}
+@media(max-width:600px){.clas-eje{min-width:0;width:100%;}.urp-modal{padding:18px;}}
 @media(max-width:900px){
   .portal-inner{padding:20px;}
   .portal-title{font-size:22px;}
@@ -1502,6 +1546,7 @@ function card(n,idx,nivel){
     "<div class='norma-actions'>"+
     "<button class='ibt' data-act='toggle' data-nid='"+id+"' data-idx='"+idx+"'>"+(isO?"&#9650;":"&#9660;")+"</button>"+
     (esAdmin()?(sB+"<button class='ibt ibt-edit' data-act='editar' data-idx='"+idx+"' data-nid='"+id+"'>&#9998;</button>"+
+    "<button class='ibt ibt-urp' data-act='urpito' data-idx='"+idx+"' data-nid='"+id+"' title='Analizar con Urpito'>&#10024;</button>"+
     "<button class='ibt' data-act='reenviar' data-idx='"+idx+"' data-nid='"+id+"' title='Reenviar notificación por correo'>&#9993;</button>"+
     aB+"<button class='ibt' data-act='eliminar' data-idx='"+idx+"' data-nid='"+id+"'>&#128465;</button>"):"")+
     "</div></div>"+
@@ -1612,6 +1657,7 @@ function bldDetail(n){
   return embFranja+
     archFranja+
     "<div class='detail-body' style='"+bodyStyle+"'>"+bodyInner+"</div>"+
+    bldClasificacion(n)+
     "<div class='detail-footer'><span>Universidad Ricardo Palma - Facultad de Ingeniería</span><strong style='color:var(--primary);'>"+esc(n.rm||"")+"</strong></div>"+
     "<div class='com-section' id='com-sec-"+esc(String(n.id))+"' data-norma='"+esc(String(n.id))+"'>"+
       "<div class='com-head'>Comentarios <span class='com-count-pill' id='com-count-"+esc(String(n.id))+"'>...</span></div>"+
@@ -1647,6 +1693,7 @@ document.getElementById("lista").onclick=function(ev){
     else if(a==="togglestar"){NM[idx].destacado=!NM[idx].destacado;tst(NM[idx].destacado?"Destacada":"Quitada de destacados");updSheet(NM[idx],null);render();}
     else if(a==="eliminar"){var nid=NM[idx].id;sfc("Eliminar esta alerta?",function(){NM.splice(idx,1);delSheet(nid);render();tst("Eliminada");});}
     else if(a==="reenviar"){reenviarAviso(NM[idx].id,NM[idx].titulo);}
+    else if(a==="urpito"){analizarConUrpito(idx);}
     return;
   }
   var etqBtn=ev.target.closest("[data-etqfil]");
@@ -1793,6 +1840,337 @@ function yoDiLike(likersTxt){
 }
 function likersNombresFront(likersTxt){
   return likersParseFront(likersTxt).map(function(x){return x.nombre||x.email;});
+}
+
+// ============================================================================
+// URPITO · ANALISTA ESTRATÉGICO DEL VISOR
+// El administrador pulsa ✨ en una noticia. VISOR pide a Apps Script el
+// contexto del SGOE (catálogo de dimensiones, FODA, MPC), se lo envía con la
+// noticia al Worker urpito-visor y muestra el reporte. Nada se guarda hasta que
+// el administrador revisa y pulsa «Aprobar y guardar».
+// ============================================================================
+var URPITO_URL = "https://urpito-visor.patrick-villanueva.workers.dev";
+var URP_CTX = null;        // contexto del SGOE (se recarga tras crear registros)
+var URP = null;            // estado del reporte abierto {idx, n, a}
+
+// Explicación sencilla de cada eje (se muestra bajo su título)
+var URP_EJES_NOTA = {
+  pestel: "En qué parte del entorno ocurre lo que dice la noticia: político, económico, social, tecnológico, ecológico o legal.",
+  tipo: "Qué clase de información es: una norma, algo que hace otra universidad, algo de la URP, una oportunidad externa o una opinión.",
+  emisor: "Quién publica o origina la noticia.",
+  proceso: "Qué proceso del Mapa de Procesos de la Facultad se vería afectado.",
+  fce: "Con qué factor crítico de éxito de la Matriz de Perfil Competitivo (MPC) se relaciona, y con qué indicador se mide.",
+  iso: "Qué cláusula de la norma ISO 21001 toca.",
+  alcance: "Dónde ocurre o rige: en el Perú (Lima o regiones) o fuera del país."
+};
+var URP_FODA_TXT = {
+  amenaza: {t: "Amenaza", cls: "urp-b-ame"},
+  oportunidad: {t: "Oportunidad", cls: "urp-b-opo"},
+  debilidad: {t: "Debilidad", cls: "urp-b-deb"}
+};
+
+function urpOverlay(){
+  var ov = document.getElementById("urpOverlay");
+  if(!ov){
+    ov = document.createElement("div");
+    ov.className = "overlay"; ov.id = "urpOverlay";
+    ov.innerHTML = "<div class='modal urp-modal' id='urpModal'></div>";
+    document.body.appendChild(ov);
+  }
+  ov.classList.add("open");
+  return document.getElementById("urpModal");
+}
+function urpCerrar(){ var ov=document.getElementById("urpOverlay"); if(ov) ov.classList.remove("open"); URP=null; }
+
+function urpCargando(n, msg){
+  urpOverlay().innerHTML =
+    "<div class='modal-title'>✨ Análisis de Urpito</div>"+
+    "<div class='modal-sub'>"+esc(n.titulo||"")+"</div>"+
+    "<div class='urp-cargando'><div class='urp-giro'></div><div>"+esc(msg)+"</div>"+
+    "<div class='urp-nota'>Suele tardar entre 10 y 40 segundos.</div></div>"+
+    "<div class='modal-btns'><button class='btn-cancel' onclick='urpCerrar()'>Cerrar</button></div>";
+}
+function urpError(idx, msg){
+  var n = NM[idx]||{};
+  urpOverlay().innerHTML =
+    "<div class='modal-title'>✨ Análisis de Urpito</div>"+
+    "<div class='modal-sub'>"+esc(n.titulo||"")+"</div>"+
+    "<div class='urp-aviso urp-aviso-err'><b>No se pudo completar el análisis.</b><br>"+esc(msg)+"</div>"+
+    "<div class='modal-btns'><button class='btn-cancel' onclick='urpCerrar()'>Cerrar</button>"+
+    "<button class='btn-save' onclick='analizarConUrpito("+idx+")'>Reintentar</button></div>";
+}
+
+// Contexto del SGOE desde Apps Script (JSONP, como el resto del VISOR)
+function urpCargarContexto(ok, fallo){
+  if(URP_CTX){ ok(URP_CTX); return; }
+  var cb = "_urpctx"+Date.now(), sc = document.createElement("script"), listo = false;
+  var reloj = setTimeout(function(){ if(!listo){ listo=true; try{delete window[cb];}catch(e){} fallo("El servidor tardó demasiado en enviar el contexto."); } }, 90000);
+  window[cb] = function(r){
+    if(listo) return; listo = true; clearTimeout(reloj); try{delete window[cb];}catch(e){}
+    if(r && r.ok && r.ejes){ URP_CTX = r; ok(r); }
+    else fallo((r && r.error) || "No llegó el catálogo de dimensiones. ¿Se publicó la nueva versión del backend?");
+  };
+  sc.onerror = function(){ if(!listo){ listo=true; clearTimeout(reloj); fallo("No se pudo contactar al servidor."); } };
+  sc.src = SU+"?contexto_urpito=1&callback="+cb+"&t="+Date.now();
+  document.head.appendChild(sc);
+}
+
+function analizarConUrpito(idx){
+  if(!esAdmin()){ tst("Solo los administradores pueden usar el análisis de Urpito"); return; }
+  var n = NM[idx]; if(!n) return;
+  urpCargando(n, "Estoy reuniendo el catálogo de dimensiones, el FODA y la MPC de la Facultad…");
+  urpCargarContexto(function(ctx){
+    urpCargando(n, "Estoy leyendo la noticia y comparándola con el SGOE…");
+    var ctl = new AbortController(); var reloj = setTimeout(function(){ ctl.abort(); }, 180000);
+    fetch(URPITO_URL+"/analizar", {
+      method: "POST", headers: {"Content-Type": "application/json"}, signal: ctl.signal,
+      body: JSON.stringify({
+        noticia: { id: n.id, titulo: n.titulo, fuente: n.rm, fecha: n.fecha, descripcion: n.desc || "",
+                   disposiciones: n.disposiciones || [], etiquetas: n.etiquetas || [], url: n.url || "" },
+        contexto: { ejes: ctx.ejes, amenazas: ctx.amenazas, oportunidades: ctx.oportunidades,
+                    debilidades: ctx.debilidades, mpc: ctx.mpc }
+      })
+    }).then(function(r){ return r.json().catch(function(){ return {ok:false, error:"Respuesta ilegible de Urpito."}; }); })
+      .then(function(j){
+        clearTimeout(reloj);
+        if(!j || !j.ok){ urpError(idx, (j && j.error) || "Urpito no respondió."); return; }
+        if(!document.getElementById("urpOverlay").classList.contains("open")) return;  // el admin cerró
+        URP = { idx: idx, n: n, a: j.analisis, avisos: j.avisos || [], ctx: ctx, modelo: j.modelo };
+        urpPintar();
+      })
+      .catch(function(e){ clearTimeout(reloj); urpError(idx, e && e.name === "AbortError" ? "Urpito tardó demasiado. Pulse Reintentar." : "No se pudo contactar a Urpito. Revise su conexión."); });
+  }, function(msg){ urpError(idx, msg); });
+}
+
+// Siguiente código libre del FODA (solo para mostrarlo; el backend lo fija al guardar)
+function urpSiguienteCodigo(tipo, desplazar){
+  var lista = (URP.ctx[tipo==="amenaza"?"amenazas":(tipo==="oportunidad"?"oportunidades":"debilidades")]||[]);
+  var max = 0; lista.forEach(function(x){ var k = parseInt(String(x.codigo).replace(/\D/g,""),10)||0; if(k>max) max=k; });
+  return (tipo==="amenaza"?"A":(tipo==="oportunidad"?"O":"D")) + (max + 1 + (desplazar||0));
+}
+
+function urpPintar(){
+  var a = URP.a, n = URP.n, ctx = URP.ctx, h = "";
+  h += "<div class='modal-title'>✨ Análisis de Urpito</div>";
+  h += "<div class='modal-sub'>"+esc(n.titulo||"")+"</div>";
+  h += "<div class='urp-intro'><b>Urpito:</b> Leí la noticia y la comparé con el catálogo de dimensiones, el FODA y la MPC de la Facultad. "+
+       "Esto es lo que propongo. Revise cada punto y cambie lo que no le parezca correcto. "+
+       "<b>Nada se guarda hasta que pulse «Aprobar y guardar».</b></div>";
+  if(a.resumen) h += "<div class='urp-resumen'>"+esc(a.resumen)+"</div>";
+  if(URP.avisos.length) h += "<div class='urp-aviso'><b>Para revisar:</b><ul>"+URP.avisos.map(function(x){return "<li>"+esc(x)+"</li>";}).join("")+"</ul></div>";
+
+  // 1) Ejes
+  h += "<div class='urp-sec'><div class='urp-sec-t'>1. Clasificación por dimensiones</div>"+
+       "<div class='urp-nota'>Cada noticia se ubica en una dimensión y subdimensión de cada eje. Con esto se arman las estadísticas del VISOR. Si un eje no aplica, déjelo «Sin clasificar».</div>";
+  ctx.ejes.forEach(function(e){
+    var p = (a.clasificacion||{})[e.campo] || {};
+    var opts = "<option value=''>— Sin clasificar —</option>";
+    e.dimensiones.forEach(function(d){
+      opts += "<optgroup label='"+esc(d.dimension)+"'>";
+      d.subdimensiones.forEach(function(s){
+        var v = d.dimension+" › "+s;
+        opts += "<option value='"+esc(v)+"'"+(p.valor===v?" selected":"")+">"+esc(v)+"</option>";
+      });
+      opts += "</optgroup>";
+    });
+    h += "<div class='urp-eje'><label class='urp-eje-t' for='urp-eje-"+e.campo+"'>"+esc(e.eje)+"</label>"+
+         "<div class='urp-nota'>"+esc(URP_EJES_NOTA[e.campo]||"")+"</div>"+
+         "<select id='urp-eje-"+e.campo+"' data-campo='"+e.campo+"' data-urpito='"+esc(p.valor||"")+"'>"+opts+"</select>"+
+         (p.valido===false ? "<div class='urp-mal'>Urpito propuso «"+esc(p.propuesto||"")+"», que no está en el catálogo. Elija un valor de la lista.</div>" : "")+
+         (p.por_que ? "<div class='urp-porque'><b>Por qué:</b> "+esc(p.por_que)+"</div>" : "")+
+         "</div>";
+  });
+  h += "</div>";
+
+  // 2) Riesgo / oportunidad
+  var es = a.estrategica || {tipo:"informativa"};
+  var actual = n.tipo_ro ? ((n.nivel_ro||n.tipo_ro)+(n.indice_ro?" (índice "+n.indice_ro+")":"")) : "sin riesgo ni oportunidad";
+  h += "<div class='urp-sec'><div class='urp-sec-t'>2. ¿Riesgo u oportunidad para la Facultad?</div>"+
+       "<div class='urp-nota'>El nivel se calcula multiplicando probabilidad por impacto (índice). "+
+       "Riesgo: 1 a 3 bajo, 4 a 7 intermedio, 8 a 12 inminente, 13 a 16 crítico. "+
+       "Oportunidad: 1 a 3 baja, 4 a 6 media, 7 a 9 alta, 10 a 12 muy alta.</div>"+
+       "<div class='urp-fila'>"+
+         "<div><label>Tipo</label><select id='urp-tipo' onchange='urpActualizarNivel(true)'>"+
+           "<option value='informativa'"+(es.tipo==="informativa"?" selected":"")+">Informativa (ni riesgo ni oportunidad)</option>"+
+           "<option value='riesgo'"+(es.tipo==="riesgo"?" selected":"")+">Riesgo</option>"+
+           "<option value='oportunidad'"+(es.tipo==="oportunidad"?" selected":"")+">Oportunidad</option></select></div>"+
+         "<div><label>Probabilidad</label><select id='urp-prob' onchange='urpActualizarNivel()'></select></div>"+
+         "<div><label>Impacto</label><select id='urp-imp' onchange='urpActualizarNivel()'></select></div>"+
+       "</div>"+
+       "<div id='urp-nivel' class='urp-nivel'></div>"+
+       (es.por_que ? "<div class='urp-porque'><b>Por qué:</b> "+esc(es.por_que)+"</div>" : "")+
+       "<label class='urp-check'><input type='checkbox' id='urp-act-ro' checked> Actualizar el riesgo u oportunidad de la noticia <span class='urp-nota'>(hoy: "+esc(actual)+")</span></label>"+
+       "</div>";
+
+  // 3) Hallazgos FODA
+  h += "<div class='urp-sec'><div class='urp-sec-t'>3. Hallazgos en el FODA de la Facultad</div>"+
+       "<div class='urp-nota'>Las ya registradas quedan vinculadas a esta noticia (no se modifican en el FODA). "+
+       "Las nuevas solo se crean si usted marca la casilla; se les asigna el siguiente código libre.</div>";
+  var hs = a.hallazgos || [], nuevasPorTipo = {};
+  if(!hs.length) h += "<div class='urp-vacio'>Urpito no encontró amenazas, oportunidades ni debilidades relacionadas.</div>";
+  hs.forEach(function(x, i){
+    var info = URP_FODA_TXT[x.tipo] || {t:x.tipo, cls:""};
+    var cod = x.nueva ? urpSiguienteCodigo(x.tipo, (nuevasPorTipo[x.tipo]=(nuevasPorTipo[x.tipo]||0)+1)-1) : x.codigo;
+    h += "<div class='urp-hall'>"+
+         "<div class='urp-hall-cab'><span class='urp-b "+info.cls+"'>"+info.t+"</span>"+
+         (x.nueva ? "<span class='urp-b urp-b-nueva'>Nueva · se crearía como "+esc(cod)+"</span>"
+                  : "<span class='urp-b urp-b-exist'>Ya registrada: "+esc(cod)+"</span>")+"</div>"+
+         (x.nueva ? "<textarea id='urp-hall-txt-"+i+"' rows='2'>"+esc(x.texto)+"</textarea>"
+                  : "<div class='urp-hall-txt'>"+esc(x.texto)+"</div>")+
+         (x.por_que ? "<div class='urp-porque'><b>Por qué:</b> "+esc(x.por_que)+"</div>" : "")+
+         "<label class='urp-check'><input type='checkbox' id='urp-hall-"+i+"'"+(x.nueva?"":" checked")+"> "+
+         (x.nueva ? "Crear esta "+info.t.toLowerCase()+" en el FODA" : "Vincular "+esc(cod)+" a esta noticia")+"</label>"+
+         "</div>";
+  });
+  h += "</div>";
+
+  // 4) MPC
+  var m = a.mpc || {aplica:false};
+  h += "<div class='urp-sec'><div class='urp-sec-t'>4. Matriz de Perfil Competitivo (MPC)</div>";
+  if(m.aplica){
+    var fces = {}; (ctx.mpc||[]).forEach(function(r){ fces[r.fce]=1; });
+    h += "<div class='urp-nota'>La noticia trata de otra institución, así que Urpito propone un registro en la MPC. "+
+         "Solo se crea si marca la casilla. El programa y los vínculos con el FODA se completan luego en QuintaDB.</div>"+
+         "<datalist id='urp-fce-lista'>"+Object.keys(fces).map(function(f){return "<option value='"+esc(f)+"'>";}).join("")+"</datalist>"+
+         "<div class='urp-fila'><div><label>Factor crítico de éxito (FCE)</label><input id='urp-m-fce' list='urp-fce-lista' value='"+esc(m.fce)+"'>"+
+           (m.fce_existente ? "" : "<div class='urp-nota'>Es un FCE nuevo: no figura aún en la MPC.</div>")+"</div>"+
+         "<div><label>Indicador (KPI)</label><input id='urp-m-kpi' value='"+esc(m.kpi)+"'></div></div>"+
+         "<div class='urp-fila'><div><label>Competidor</label><input id='urp-m-comp' value='"+esc(m.competidor)+"'></div>"+
+         "<div><label>Nivel del competidor frente a la Facultad</label><select id='urp-m-niv'>"+
+           ["", "Igual desempeño", "Superior desempeño", "Inferior desempeño"].map(function(o){
+             return "<option value='"+esc(o)+"'"+(m.nivel_competidor===o?" selected":"")+">"+(o||"— Elija —")+"</option>"; }).join("")+
+         "</select></div></div>"+
+         "<label>¿Qué implementó el competidor?</label><textarea id='urp-m-impl' rows='3'>"+esc(m.que_implemento)+"</textarea>"+
+         "<label>¿Qué debería implementar la Facultad?</label><textarea id='urp-m-deb' rows='3'>"+esc(m.que_deberia_implementar)+"</textarea>"+
+         "<label>¿Qué proyecta el competidor a futuro?</label><textarea id='urp-m-proy' rows='2'>"+esc(m.amenaza_proyectada)+"</textarea>"+
+         "<label>Respuesta planificada de la Facultad</label><textarea id='urp-m-resp' rows='2'>"+esc(m.respuesta_planificada)+"</textarea>"+
+         "<label class='urp-check'><input type='checkbox' id='urp-m-crear'> Crear este registro en la MPC</label>";
+  } else {
+    h += "<div class='urp-vacio'>No corresponde un registro en la MPC."+(m.por_que_no_aplica?" "+esc(m.por_que_no_aplica):"")+"</div>";
+  }
+  h += "</div>";
+
+  if(a.no_verificable) h += "<div class='urp-aviso'><b>Lo que Urpito no pudo verificar:</b> "+esc(a.no_verificable)+"</div>";
+  h += "<div class='urp-pie'>Análisis preparado por Urpito con el modelo "+esc(URP.modelo||"")+". Es una propuesta: la decisión es del administrador.</div>";
+  h += "<div class='modal-btns'><button class='btn-cancel' onclick='urpCerrar()'>Descartar</button>"+
+       "<button class='btn-cancel' onclick='analizarConUrpito("+URP.idx+")'>Volver a analizar</button>"+
+       "<button class='btn-save' id='urp-aprobar' onclick='urpAprobar()'>Aprobar y guardar</button></div>";
+  urpOverlay().innerHTML = h;
+  urpActualizarNivel(false, es.probabilidad, es.impacto);
+  document.getElementById("urpOverlay").scrollTop = 0;
+}
+
+// Llena probabilidad/impacto según el tipo y muestra el nivel resultante
+function urpActualizarNivel(cambioTipo, pIni, iIni){
+  var tipo = document.getElementById("urp-tipo").value;
+  var sp = document.getElementById("urp-prob"), si = document.getElementById("urp-imp");
+  if(cambioTipo !== undefined && (cambioTipo || pIni !== undefined)){
+    var p0 = pIni !== undefined ? pIni : parseInt(sp.value,10)||0;
+    var i0 = iIni !== undefined ? iIni : parseInt(si.value,10)||0;
+    var impOpts = tipo==="riesgo" ? IMP_RIESGO_OPTS : IMP_OPORT_OPTS;
+    sp.innerHTML = "<option value='0'>—</option>"+PROB_OPTS.map(function(o){return "<option value='"+o.v+"'"+(o.v===p0?" selected":"")+">"+esc(o.t)+"</option>";}).join("");
+    si.innerHTML = "<option value='0'>—</option>"+impOpts.map(function(o){return "<option value='"+o.v+"'"+(o.v===i0?" selected":"")+">"+esc(o.t)+"</option>";}).join("");
+  }
+  var info = tipo==="informativa";
+  sp.disabled = info; si.disabled = info;
+  var caja = document.getElementById("urp-nivel");
+  if(info){ caja.innerHTML = "Sin riesgo ni oportunidad: la noticia queda como informativa."; caja.style.cssText=""; return; }
+  var p = parseInt(sp.value,10)||0, i = parseInt(si.value,10)||0, idx = p*i;
+  if(!idx){ caja.innerHTML = "Elija probabilidad e impacto para ver el nivel."; caja.style.cssText=""; return; }
+  var obj = tipo==="riesgo" ? RI[nivelRiesgoDe(idx)] : OPP[nivelOportDe(idx)];
+  caja.innerHTML = "<b>Nivel: "+esc(obj.label)+"</b> (índice "+idx+" = "+p+" × "+i+")";
+  caja.style.cssText = "background:"+obj.bgRow+";border-color:"+obj.bRow+";color:"+obj.dot+";";
+}
+
+function urpAprobar(){
+  if(!URP) return;
+  var a = URP.a, n = URP.n, ctx = URP.ctx;
+  var clas = {}, just = [], cambios = 0;
+  ctx.ejes.forEach(function(e){
+    var s = document.getElementById("urp-eje-"+e.campo); if(!s) return;
+    clas[e.campo] = s.value;
+    var p = (a.clasificacion||{})[e.campo] || {};
+    var corregido = s.value !== (s.getAttribute("data-urpito")||"");
+    if(corregido) cambios++;
+    if(s.value || p.por_que) just.push(e.eje+": "+(s.value||"sin clasificar")+(corregido?" (corregido por el administrador)":"")+(p.por_que?" — "+p.por_que:""));
+  });
+  var estrategica = null;
+  if(document.getElementById("urp-act-ro").checked){
+    var tipo = document.getElementById("urp-tipo").value;
+    var p = parseInt(document.getElementById("urp-prob").value,10)||0, i = parseInt(document.getElementById("urp-imp").value,10)||0;
+    if(tipo !== "informativa" && !(p && i)){ tst("Elija probabilidad e impacto, o desmarque «Actualizar el riesgo u oportunidad»"); return; }
+    estrategica = { tipo: tipo, probabilidad: p, impacto: i };
+    if(a.estrategica && a.estrategica.por_que) just.push("Riesgo/oportunidad: "+a.estrategica.por_que);
+  }
+  var existentes = [], nuevos = [];
+  (a.hallazgos||[]).forEach(function(x, k){
+    var c = document.getElementById("urp-hall-"+k); if(!c || !c.checked) return;
+    if(x.nueva){
+      var t = (document.getElementById("urp-hall-txt-"+k).value||"").trim();
+      if(t) nuevos.push({ tipo: x.tipo, texto: t });
+    } else existentes.push(x.codigo);
+  });
+  var mpc = null, cm = document.getElementById("urp-m-crear");
+  if(cm && cm.checked){
+    mpc = { fce: document.getElementById("urp-m-fce").value.trim(), kpi: document.getElementById("urp-m-kpi").value.trim(),
+            competidor: document.getElementById("urp-m-comp").value.trim(), nivel_competidor: document.getElementById("urp-m-niv").value,
+            que_implemento: document.getElementById("urp-m-impl").value.trim(), que_deberia_implementar: document.getElementById("urp-m-deb").value.trim(),
+            amenaza_proyectada: document.getElementById("urp-m-proy").value.trim(), respuesta_planificada: document.getElementById("urp-m-resp").value.trim() };
+    if(!mpc.fce || !mpc.competidor){ tst("Para crear el registro MPC complete el FCE y el competidor"); return; }
+  }
+  var aprob = { id: n.id, por: USER ? USER.nombre : "", justificacion: just.join("\n"),
+                clasificacion: clas, estrategica: estrategica, foda_existentes: existentes, foda_nuevos: nuevos, mpc: mpc };
+  var b = document.getElementById("urp-aprobar"); b.disabled = true; b.textContent = "Guardando…";
+  fetch(SU+"?t="+Date.now(), { method: "POST", headers: {"Content-Type": "text/plain;charset=utf-8"},
+    body: JSON.stringify({ accion: "aprobarAnalisisUrpito", aprobacion: aprob }) })
+  .then(function(r){ return r.text(); })
+  .then(function(txt){
+    var o = null; try{ var mm = txt.match(/\{[\s\S]*\}/); if(mm) o = JSON.parse(mm[0]); }catch(e){}
+    if(!o || !o.ok){ b.disabled = false; b.textContent = "Aprobar y guardar";
+      tst("No se pudo guardar"+(o && o.error ? ": "+o.error : "")); console.error("Aprobar Urpito:", txt); return; }
+    // Reflejar en la lista lo guardado, para que una edición posterior no lo pise
+    var item = NM[URP.idx];
+    if(item && String(item.id) === String(n.id)){
+      item.clasificacion = Object.assign({}, item.clasificacion||{}, clas, { estado: "Aprobada", justificacion: aprob.justificacion,
+        por: aprob.por, fecha: o.fecha || "", foda: (o.foda||[]).join(" | ") });
+      if(estrategica){
+        var idx2 = estrategica.probabilidad * estrategica.impacto;
+        if(estrategica.tipo === "informativa"){ item.tipo_ro = ""; item.probabilidad = 0; item.impacto = 0; item.indice_ro = 0; item.nivel_ro = ""; item.riesgo = "ninguno"; }
+        else {
+          item.tipo_ro = estrategica.tipo; item.probabilidad = estrategica.probabilidad; item.impacto = estrategica.impacto; item.indice_ro = idx2;
+          if(estrategica.tipo === "riesgo"){ var k = nivelRiesgoDe(idx2); item.riesgo = k; item.nivel_ro = RI[k] ? RI[k].label : ""; }
+          else { var ko = nivelOportDe(idx2); item.riesgo = "ninguno"; item.nivel_ro = OPP[ko] ? OPP[ko].label : ""; }
+        }
+      }
+    }
+    var cre = [];
+    if(o.creados && o.creados.foda && o.creados.foda.length) cre.push("en el FODA: "+o.creados.foda.join(", "));
+    if(o.creados && o.creados.mpc) cre.push("un registro en la MPC");
+    if(cre.length) URP_CTX = null;
+    urpCerrar(); render();
+    tst("Clasificación guardada"+(cre.length ? ". Se creó "+cre.join(" y ") : "")+((o.avisos||[]).length ? ". Revise: "+o.avisos[0] : ""));
+  })
+  .catch(function(){ b.disabled = false; b.textContent = "Aprobar y guardar"; tst("No se pudo guardar (conexión)"); });
+}
+
+// Bloque que se muestra en el detalle de la noticia cuando ya fue clasificada
+function bldClasificacion(n){
+  var c = n.clasificacion || {};
+  if(c.estado !== "Aprobada") {
+    return esAdmin() ? "<div class='clas-franja clas-pend'>Esta noticia aún no está clasificada. Use el botón ✨ para que Urpito la analice.</div>" : "";
+  }
+  var nombres = { pestel:"Entorno (PESTEL)", tipo:"Tipo de información", emisor:"Emisor", proceso:"Proceso afectado",
+                  fce:"Factor crítico de éxito", iso:"ISO 21001", alcance:"Alcance" };
+  var filas = "";
+  Object.keys(nombres).forEach(function(k){
+    if(c[k]) filas += "<div class='clas-fila'><span class='clas-eje'>"+nombres[k]+"</span><span class='clas-val'>"+esc(c[k])+"</span></div>";
+  });
+  var foda = String(c.foda||"").split("|").map(function(x){return x.trim();}).filter(Boolean);
+  if(foda.length) filas += "<div class='clas-fila'><span class='clas-eje'>Vinculada al FODA</span><span class='clas-val'>"+
+    foda.map(function(x){ var t = x.charAt(0); return "<span class='urp-b "+(t==="A"?"urp-b-ame":(t==="O"?"urp-b-opo":"urp-b-deb"))+"'>"+esc(x)+"</span>"; }).join(" ")+"</span></div>";
+  if(!filas) return "";
+  return "<div class='clas-franja'><div class='clas-tit'>Clasificación de la noticia</div>"+filas+
+    "<div class='clas-pie'>Aprobada"+(c.por?" por "+esc(c.por):"")+(c.fecha?" el "+esc(c.fecha):"")+" a partir del análisis de Urpito.</div></div>";
 }
 
 // Reenvía por correo la notificación de una noticia ya publicada (solo admin).
