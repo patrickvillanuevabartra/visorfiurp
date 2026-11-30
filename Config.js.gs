@@ -36,6 +36,42 @@ var ENTITY_COM  = 'dcOabkW4LcTykaW77dJ8kb';   // tabla "Comentarios" (URP)
 var ENTITY_USR  = 'aBpCk9ssbnW79XWRfmWOmO';   // tabla "Usuarios" (destinatarios de notificaciones)
 var ENTITY_TPL  = 'bmcZNdHmjihykyW47dHCkC';   // tabla "Plantillas" (correos editables)
 
+// ====== ANALÍTICA / CLASIFICACIÓN (etapa 1) ==================================
+var ENTITY_CAT   = 'ddUCofBSneW5DdWRvgWQ9O';  // tabla "Catálogo dimensiones VISOR"
+var ENTITY_PROC0 = 'czzdJdKmjnWPSYbSk7v8ot';  // tabla "Procesos nivel 0" (Mapa de Procesos)
+var ENTITY_PROC1 = 'bjW7pcICjogOowWR_cISkf';  // tabla "Procesos nivel 1"
+var ENTITY_MPC   = 'c1DSkiW4zcMQCRgmoidCki';  // tabla "MPC" (Matriz de Perfil Competitivo)
+
+// Campos del catálogo
+var FCAT = {
+  eje:       'cgWODZWP5jj4kzW6ddVNqH',
+  codEje:    'b_w8kQW4bcW4r7x3qns8kL',
+  dimension: 'ddLIyCWPfcJRJcNSozb8o3',
+  subdim:    'dcKConxCjpW5zeWQi_B8ks',
+  codigo:    'ddMColDmnom4khuSoFp2aw',
+  orden:     'bHWR5rW4jdTzdcM8ogWP5D',
+  estado:    'aCc8k9WObcUio4gbCXWOTE',
+  nota:      'cad8oDkx5cK7P8W5qBaSoZ'
+};
+// Campos del Mapa de Procesos y de la MPC que se usan como dimensiones
+var FPROC0 = { codigo: 'bUW6ZcI8njgk5-gmkNpCog', nombre: 'aKxhRdI8nlWPBdSSkph2Dm' };
+var FPROC1 = { nivel0: 'c3WOhdNSjfeytdUSoqz8kF', codigo: 'dcOr1kWQbdMlldUCoyBmou', nombre: 'bExSoiW6LgkypdKZpdKSk7' };
+var FMPC   = { fce: 'cYW6iXW4rcU4kce8kAwCoz', kpi: 'ddUX_dNxziWRGhW6NdGImn' };
+
+// Ejes de clasificación: campo de la noticia en el que se guarda cada uno.
+// Los ejes PES, TIP, EMI, ALC e ISO vienen del catálogo; PRO y FCE se leen
+// del Mapa de Procesos y de la MPC para estar siempre sincronizados.
+var EJES_CLASIF = [
+  { codigo:'PES', campo:'pestel',  eje:'Entorno (PESTEL)',          fuente:'catalogo' },
+  { codigo:'TIP', campo:'tipo',    eje:'Tipo de información',       fuente:'catalogo' },
+  { codigo:'EMI', campo:'emisor',  eje:'Emisor',                    fuente:'catalogo' },
+  { codigo:'PRO', campo:'proceso', eje:'Proceso afectado',          fuente:'Mapa de Procesos' },
+  { codigo:'FCE', campo:'fce',     eje:'Factor crítico de éxito',   fuente:'MPC' },
+  { codigo:'ISO', campo:'iso',     eje:'ISO 21001',                 fuente:'catalogo' },
+  { codigo:'ALC', campo:'alcance', eje:'Alcance',                   fuente:'catalogo' }
+];
+var SEP_CLASIF = ' › ';   // separa Dimensión › Subdimensión en el valor guardado
+
 // Carpeta de Drive donde se guardan los adjuntos (la misma del original).
 var DRIVE_FOLDER_ID = '1rYHfTiHCKmY-zHRQK6sWSop1RvX75J4d';
 
@@ -79,7 +115,20 @@ var F = {
   indice_ro:          'ddSxjcW7XcH4kNW7e5d8kk',
   nivel_ro:           'c-W5hdGtjdW4FdI2xdNSoo',
   email:              'dcOsiKocrdM4kswSkbW689',
-  likers:             'ddH8oTWOTlxyona8kUaSof'   // <-- campo Texto "likers" en la tabla Alertas
+  likers:             'ddH8oTWOTlxyona8kUaSof',  // <-- campo Texto "likers" en la tabla Alertas
+  // Clasificación por dimensiones (no se escriben al guardar/editar la noticia,
+  // solo con guardarClasificacion, para que editar no borre la clasificación)
+  clas_pestel:        'aes8kpW55eWPark0u2F141',
+  clas_tipo:          'a3W6akW6DcKOkIfCo3rCkJ',
+  clas_emisor:        'aLWPNcRWDjC7uTWR_dKa9A',
+  clas_proceso:       'ddRSkkW7zcG6pdQ8ophCoX',
+  clas_fce:           'a7lsBdMuLcQOoVx8kFsSow',
+  clas_iso:           'c7jCosySndWRxcIcuhjhX4',
+  clas_alcance:       'ddJ8o5wmnmW4NdTSkonrGr',
+  clas_estado:        'cYwWmeeSnfWPRcSCoZzCoa',
+  clas_justif:        'ddVCkKq8ncW4eZjxRcTmo2',
+  clas_por:           'cpDCovFSniiykNF3mvdLSj',
+  clas_fecha:         'cYFvfEWRHcKioiWRC1jCkV'
 };
 // Mapa inverso field_id -> nombre, para leer las respuestas de QuintaDB.
 var F_INV = (function(){ var o={}; for (var k in F) o[F[k]] = k; return o; })();
@@ -227,6 +276,16 @@ function doGet(e) {
   if (params.tpl_listar) {
     return jsonp(cb, listarPlantillas());
   }
+  // ---- CLASIFICACIÓN POR DIMENSIONES ----
+  if (params.catalogo_dims) {               // catálogo completo de ejes/dimensiones/subdimensiones
+    return jsonp(cb, obtenerCatalogoDimensiones(params.fresco === '1'));
+  }
+  if (params.clasif_guardar) {              // guardar la clasificación aprobada de una noticia
+    return jsonp(cb, withLock(function(){
+      var d = JSON.parse(decodeURIComponent(params.clasif_guardar));
+      return guardarClasificacion(d);
+    }));
+  }
   if (params.tpl_guardar) {
     return jsonp(cb, withLock(function(){
       var p = JSON.parse(decodeURIComponent(params.tpl_guardar));
@@ -306,6 +365,10 @@ function doPost(e) {
     // Actualizar noticia por POST
     if (data.accion === 'actualizarNorma') {
       return jsonp(cb, withLock(function(){ return actualizarNorma(data.norma); }));
+    }
+    // Guardar clasificación por POST (la justificación puede ser larga)
+    if (data.accion === 'guardarClasificacion') {
+      return jsonp(cb, withLock(function(){ return guardarClasificacion(data.clasificacion); }));
     }
     return jsonp(cb, {ok:false, error:'acción no reconocida'});
   } catch (ex) {
@@ -421,7 +484,20 @@ function quintaRecordToNorma(rec) {
     nivel_ro:      g('nivel_ro'),
     email:         g('email'),
     likes:         parseInt(g('likes'),10) || 0,
-    likers:        g('likers') || ''
+    likers:        g('likers') || '',
+    clasificacion: {
+      pestel:        g('clas_pestel')  || '',
+      tipo:          g('clas_tipo')    || '',
+      emisor:        g('clas_emisor')  || '',
+      proceso:       g('clas_proceso') || '',
+      fce:           g('clas_fce')     || '',
+      iso:           g('clas_iso')     || '',
+      alcance:       g('clas_alcance') || '',
+      estado:        g('clas_estado')  || 'Sin clasificar',
+      justificacion: g('clas_justif')  || '',
+      por:           g('clas_por')     || '',
+      fecha:         g('clas_fecha')   || ''
+    }
   };
 }
 
@@ -1297,6 +1373,175 @@ function toggleLikeComentario(idCom, email, nombre) {
   if (code >= 200 && code < 300) { invalidarComCache();
     return {ok:true, likes:nuevoCount, yo:yo, nombres:likersNombres(lista)}; }
   return {ok:false, error:'HTTP '+code+': '+resp.getContentText()};
+}
+
+// ====== CLASIFICACIÓN POR DIMENSIONES (etapa 1) =============================
+// Lee todas las filas de una tabla de QuintaDB (paginando de 20 en 20).
+function leerTablaCompleta(entityId) {
+  var filas = [];
+  var page = 1;
+  while (page <= 100) {
+    var url = QUINTA_BASE + '/apps/' + APP_ID + '/dtypes/entity/' + entityId
+            + '.json?rest_api_key=' + encodeURIComponent(getApiKey()) + '&page=' + page;
+    var resp = UrlFetchApp.fetch(url, {method:'get', muteHttpExceptions:true});
+    if (resp.getResponseCode() !== 200) break;
+    var data; try { data = JSON.parse(resp.getContentText()); } catch(ex){ break; }
+    if (!data.records || !data.records.length) break;
+    for (var i=0;i<data.records.length;i++) filas.push(data.records[i]);
+    if (data.records.length < 20) break;
+    page++;
+  }
+  return filas;
+}
+
+// Texto de un campo de relación: QuintaDB puede devolver el id del registro
+// enlazado (o una lista de ids) en lugar del texto. Se traduce con 'mapa'.
+function relTexto(rec, fid, mapa) {
+  var v = rec.values ? rec.values[fid] : '';
+  var ids = [];
+  if (Array.isArray(v)) ids = v;
+  else if (v) ids = [v];
+  if (rec.rel_values && rec.rel_values[fid]) {
+    var rv = rec.rel_values[fid];
+    ids = ids.concat(Array.isArray(rv) ? rv : [rv]);
+  }
+  for (var i=0;i<ids.length;i++) {
+    var k = String(ids[i]);
+    if (mapa[k]) return mapa[k];
+  }
+  return (typeof v === 'string' && !/^[A-Za-z0-9_-]{22}$/.test(v)) ? v : '';
+}
+
+// Antepone el código solo si el nombre no lo trae ya (ej.: "E03.01 Licenciamiento").
+function conCodigo(cod, nom) {
+  if (!cod || nom.indexOf(cod) === 0) return nom;
+  return cod + ' ' + nom;
+}
+
+function limpiarTxt(s) {
+  return String(s || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
+// Devuelve el catálogo completo: ejes -> dimensiones -> subdimensiones.
+// Se guarda 10 minutos en caché; con fresco=true se vuelve a leer.
+function obtenerCatalogoDimensiones(fresco) {
+  var cache = CacheService.getScriptCache();
+  var KEY = 'catalogo_dims_v1';
+  if (!fresco) {
+    var c = cache.get(KEY);
+    if (c) { try { return JSON.parse(c); } catch(e){} }
+  }
+
+  var porEje = {};   // codEje -> { dimNombre -> {dimension, nota, orden, subdimensiones:[]} }
+  function agregar(codEje, dim, nota, orden, sub, codigo) {
+    if (!dim || !sub) return;
+    if (!porEje[codEje]) porEje[codEje] = {};
+    var d = porEje[codEje][dim];
+    if (!d) d = porEje[codEje][dim] = { dimension: dim, nota: nota || '', orden: orden, subdimensiones: [] };
+    for (var i=0;i<d.subdimensiones.length;i++) if (d.subdimensiones[i].nombre === sub) return;
+    d.subdimensiones.push({ codigo: codigo || '', nombre: sub, orden: orden });
+    if (orden < d.orden) d.orden = orden;
+  }
+
+  // 1) Ejes propios del catálogo (PESTEL, tipo, emisor, ISO, alcance)
+  var cat = leerTablaCompleta(ENTITY_CAT);
+  for (var i=0;i<cat.length;i++) {
+    var v = cat[i].values || {};
+    if (String(v[FCAT.estado] || 'Vigente') === 'Inactivo') continue;
+    agregar(String(v[FCAT.codEje] || '').trim(), String(v[FCAT.dimension] || '').trim(),
+            v[FCAT.nota], parseInt(v[FCAT.orden], 10) || 999,
+            String(v[FCAT.subdim] || '').trim(), String(v[FCAT.codigo] || '').trim());
+  }
+
+  // 2) Proceso afectado: Proceso nivel 0 -> Proceso nivel 1 (Mapa de Procesos)
+  var p0 = leerTablaCompleta(ENTITY_PROC0), mapa0 = {}, orden0 = {};
+  for (var a=0;a<p0.length;a++) {
+    var v0 = p0[a].values || {};
+    var nom0 = limpiarTxt(v0[FPROC0.nombre]);
+    var cod0 = limpiarTxt(v0[FPROC0.codigo]);
+    if (!nom0) continue;
+    mapa0[p0[a].id] = conCodigo(cod0, nom0);
+    orden0[mapa0[p0[a].id]] = a + 1;
+  }
+  var p1 = leerTablaCompleta(ENTITY_PROC1);
+  for (var b=0;b<p1.length;b++) {
+    var v1 = p1[b].values || {};
+    var nom1 = limpiarTxt(v1[FPROC1.nombre]);
+    var cod1 = limpiarTxt(v1[FPROC1.codigo]);
+    var padre = relTexto(p1[b], FPROC1.nivel0, mapa0) || 'Sin proceso nivel 0';
+    if (nom1) agregar('PRO', padre, '', orden0[padre] || 999, conCodigo(cod1, nom1), cod1);
+  }
+
+  // 3) Factor crítico de éxito: FCE -> KPI (de la MPC; se quita el valor "= ...")
+  var mpc = leerTablaCompleta(ENTITY_MPC);
+  for (var m=0;m<mpc.length;m++) {
+    var vm = mpc[m].values || {};
+    var fce = limpiarTxt(vm[FMPC.fce]);
+    var kpi = limpiarTxt(vm[FMPC.kpi]).split('=')[0].trim();
+    if (fce && kpi) agregar('FCE', fce, '', m + 1, kpi, '');
+  }
+
+  // Armar la salida ordenada
+  var ejes = EJES_CLASIF.map(function(e){
+    var dims = porEje[e.codigo] || {};
+    var lista = Object.keys(dims).map(function(k){ return dims[k]; });
+    lista.sort(function(x,y){ return x.orden - y.orden; });
+    lista.forEach(function(d){ d.subdimensiones.sort(function(x,y){ return x.orden - y.orden; }); });
+    return { codigo: e.codigo, campo: e.campo, eje: e.eje, fuente: e.fuente, dimensiones: lista };
+  });
+  var out = { ok: true, ejes: ejes, separador: SEP_CLASIF,
+              generado: Utilities.formatDate(new Date(), 'America/Lima', 'd/M/yyyy HH:mm') };
+  try { cache.put(KEY, JSON.stringify(out), 600); } catch(e){}
+  return out;
+}
+
+// Guarda la clasificación de una noticia. d = { id, pestel, tipo, emisor,
+// proceso, fce, iso, alcance, estado, justificacion, por }.
+// Cada eje se guarda como "Dimensión › Subdimensión". Avisa (sin bloquear) si
+// algún valor no está en el catálogo vigente.
+function guardarClasificacion(d) {
+  if (!d || !d.id) return {ok:false, error:'falta el id de la noticia'};
+  var recId = buscarRecordId(d.id);
+  if (!recId) return {ok:false, error:'noticia no encontrada'};
+
+  var cat = obtenerCatalogoDimensiones(false);
+  var validos = {};
+  (cat.ejes || []).forEach(function(e){
+    validos[e.campo] = {};
+    e.dimensiones.forEach(function(dm){
+      dm.subdimensiones.forEach(function(s){ validos[e.campo][dm.dimension + SEP_CLASIF + s.nombre] = true; });
+    });
+  });
+
+  var vals = {}, avisos = [];
+  EJES_CLASIF.forEach(function(e){
+    if (d[e.campo] === undefined) return;
+    var valor = String(d[e.campo] || '').trim();
+    if (valor && validos[e.campo] && !validos[e.campo][valor]) avisos.push(e.eje + ': "' + valor + '" no está en el catálogo vigente');
+    vals[F['clas_' + e.campo]] = valor;
+  });
+  vals[F.clas_estado] = d.estado || 'Aprobada';
+  if (d.justificacion !== undefined) vals[F.clas_justif] = String(d.justificacion || '');
+  vals[F.clas_por]    = String(d.por || '');
+  vals[F.clas_fecha]  = Utilities.formatDate(new Date(), 'America/Lima', 'd/M/yyyy HH:mm');
+
+  var url = QUINTA_BASE + '/apps/' + APP_ID + '/dtypes/' + recId + '.json';
+  var resp = UrlFetchApp.fetch(url, {
+    method:'put', contentType:'application/json',
+    payload: JSON.stringify({ rest_api_key: getApiKey(), values: vals }), muteHttpExceptions:true
+  });
+  var code = resp.getResponseCode();
+  if (code >= 200 && code < 300) return {ok:true, avisos: avisos};
+  return {ok:false, error:'HTTP '+code+': '+resp.getContentText()};
+}
+
+// Prueba manual desde el editor de Apps Script: muestra el catálogo en el registro.
+function _test_catalogo() {
+  var c = obtenerCatalogoDimensiones(true);
+  c.ejes.forEach(function(e){
+    var n = 0; e.dimensiones.forEach(function(d){ n += d.subdimensiones.length; });
+    Logger.log(e.eje + ': ' + e.dimensiones.length + ' dimensiones, ' + n + ' subdimensiones');
+  });
 }
 
 // ====== UTILIDADES DE PRUEBA ================================================
