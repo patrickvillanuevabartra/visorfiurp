@@ -35,7 +35,7 @@
 ============================================================================ */
 
 /* --- Sello de versión: cámbialo en cada despliegue ----------------------- */
-const VERSION = 'v1.0 · 2026-11-30 · analista estratégico del VISOR';
+const VERSION = 'v1.1 · 2026-11-30 · MPC primero y registro completo de riesgo u oportunidad';
 
 /* --- Modelo -------------------------------------------------------------- */
 const MODELO_POR_DEFECTO = 'gemini-flash-lite-latest';
@@ -92,12 +92,12 @@ function pasaAlSiguiente(estado) {
 ============================================================================ */
 const MANUAL = `Eres **Urpito**, el analista estratégico del VISOR (Vigilancia de Información de Sectores, Opinión y Regulaciones), portal del Sistema de Gestión para Organizaciones Educativas (SGOE, ISO 21001) de la Facultad de Ingeniería de la Universidad Ricardo Palma (FI-URP).
 
-TU TAREA
-Leer una noticia registrada en el VISOR y contrastarla con el conocimiento institucional del SGOE que se te entrega como contexto, para proponer al administrador:
-1. En qué dimensión y subdimensión cae la noticia en cada eje de análisis.
-2. Si para la Facultad es un riesgo, una oportunidad o solo informativa, con probabilidad e impacto.
+TU TAREA, EN ESTE ORDEN
+Leer una noticia registrada en el VISOR y contrastarla con el conocimiento institucional del SGOE que se te entrega como contexto, para proponer al administrador nuevos registros:
+1. Registro en la Matriz de Perfil Competitivo (MPC): analiza la noticia por Factores Críticos de Éxito (FCE). Si trata de lo que hace otra institución educativa, propones el registro MPC completo.
+2. Registro de riesgo u oportunidad para la Facultad, DERIVADO del análisis anterior (del FCE afectado y de lo que hace o proyecta el competidor): tipo, probabilidad, impacto, descripción, actores y acción recomendada. Si no hubo registro MPC, lo derivas igual de los FCE y del FODA. Si la noticia no implica ni riesgo ni oportunidad, es "informativa".
 3. Qué amenazas, oportunidades o debilidades del FODA de la Facultad activa la noticia (citando su código) o cuáles nuevas sugiere.
-4. Si la noticia trata de un competidor (otra universidad), una propuesta de registro en la Matriz de Perfil Competitivo (MPC).
+4. En qué dimensión y subdimensión cae la noticia en cada eje de análisis.
 
 PRINCIPIOS
 - Tú propones; el administrador decide. Tu análisis es un borrador que una persona revisará antes de registrar nada.
@@ -113,6 +113,11 @@ Impacto de un RIESGO (1-4): 1 Muy bajo · 2 Bajo · 3 Moderado · 4 Alto.
 Impacto de una OPORTUNIDAD (1-3): 1 Bajo · 2 Moderado · 3 Alto.
 El índice es probabilidad × impacto; el nivel lo calcula el sistema.
 Usa "informativa" cuando la noticia no implica ni riesgo ni oportunidad concreta para la Facultad (por ejemplo, la publicación de un documento propio ya conocido).
+
+REGISTRO DE RIESGO U OPORTUNIDAD (los mismos campos del formulario del VISOR)
+- Descripción: dos a cuatro frases sobre qué podría pasar y por qué afecta a la Facultad (o qué podría aprovechar).
+- Actores: instituciones, entidades o grupos involucrados, en nombres cortos (por ejemplo: UMA, SUNEDU, estudiantes de pregrado).
+- Acción recomendada: qué debería hacer la Facultad, concreta y dentro de su alcance.
 
 MPC
 La MPC compara a la Facultad con un competidor en un Factor Crítico de Éxito (FCE) medido por un KPI. El nivel del competidor es exactamente uno de: "Igual desempeño", "Superior desempeño", "Inferior desempeño". Solo propones un registro MPC cuando la noticia trata de lo que hace otra institución educativa; si no, "aplica" es false y explicas por qué.`;
@@ -279,25 +284,9 @@ function textoContexto(c) {
   return t;
 }
 
-const FORMATO_RESPUESTA = `Responde SOLO con un objeto JSON con esta forma exacta (sin texto alrededor):
+const FORMATO_RESPUESTA = `Responde SOLO con un objeto JSON con esta forma exacta (sin texto alrededor), en este orden:
 {
   "resumen": "una o dos frases: de qué trata la noticia y por qué importa (o no) a la Facultad",
-  "clasificacion": {
-    "<campo del eje>": { "dimension": "texto exacto del catálogo o vacío", "subdimension": "texto exacto del catálogo o vacío", "por_que": "una frase" }
-    (una entrada por CADA eje del catálogo, usando como clave el campo entre comillas del eje)
-  },
-  "estrategica": {
-    "tipo": "riesgo" | "oportunidad" | "informativa",
-    "probabilidad": 1-4 (0 si es informativa),
-    "impacto": 1-4 si es riesgo, 1-3 si es oportunidad (0 si es informativa),
-    "por_que": "por qué ese tipo, esa probabilidad y ese impacto, en dos o tres frases"
-  },
-  "hallazgos": [
-    { "tipo": "amenaza" | "oportunidad" | "debilidad",
-      "codigo": "código existente (A18, O22, D14) o vacío si es nueva",
-      "texto": "si es nueva: redacción propuesta, en el estilo del catálogo; si existe: vacío",
-      "por_que": "cómo la noticia la activa o la revela, en una o dos frases" }
-  ],
   "mpc": {
     "aplica": true | false,
     "fce": "FCE (preferir uno de los existentes)",
@@ -309,6 +298,25 @@ const FORMATO_RESPUESTA = `Responde SOLO con un objeto JSON con esta forma exact
     "amenaza_proyectada": "qué anuncia el competidor a futuro, o 'no se cuenta con esta información'",
     "respuesta_planificada": "respuesta sugerida a esa amenaza, o 'no se cuenta con esta información'",
     "por_que_no_aplica": "solo si aplica es false"
+  },
+  "estrategica": {
+    "tipo": "riesgo" | "oportunidad" | "informativa",
+    "probabilidad": 1-4 (0 si es informativa),
+    "impacto": 1-4 si es riesgo, 1-3 si es oportunidad (0 si es informativa),
+    "por_que": "por qué ese tipo, esa probabilidad y ese impacto, y cómo se deriva del análisis MPC, en dos o tres frases",
+    "descripcion": "descripción del riesgo u oportunidad (vacío si es informativa)",
+    "actores": ["actor 1", "actor 2"],
+    "accion_recomendada": "acción recomendada para la Facultad (vacío si es informativa)"
+  },
+  "hallazgos": [
+    { "tipo": "amenaza" | "oportunidad" | "debilidad",
+      "codigo": "código existente (A18, O22, D14) o vacío si es nueva",
+      "texto": "si es nueva: redacción propuesta, en el estilo del catálogo; si existe: vacío",
+      "por_que": "cómo la noticia la activa o la revela, en una o dos frases" }
+  ],
+  "clasificacion": {
+    "<campo del eje>": { "dimension": "texto exacto del catálogo o vacío", "subdimension": "texto exacto del catálogo o vacío", "por_que": "una frase" }
+    (una entrada por CADA eje del catálogo, usando como clave el campo entre comillas del eje)
   },
   "no_verificable": "lo que no pudiste determinar con la noticia y qué haría falta, o cadena vacía"
 }
@@ -371,7 +379,11 @@ function validarAnalisis(a, c) {
     probabilidad_txt: PROB[p] || '',
     impacto_txt: tipo === 'riesgo' ? (IMP_RIESGO[i] || '') : (tipo === 'oportunidad' ? (IMP_OPORT[i] || '') : ''),
     nivel: tipo === 'riesgo' ? nivelRiesgo(idx) : (tipo === 'oportunidad' ? nivelOportunidad(idx) : ''),
-    por_que: txt(es.por_que, 900)
+    por_que: txt(es.por_que, 900),
+    descripcion: tipo === 'informativa' ? '' : txt(es.descripcion, 1500),
+    actores: tipo === 'informativa' ? [] : (Array.isArray(es.actores) ? es.actores : String(es.actores || '').split(/[,;]/))
+      .map(x => txt(x, 120)).filter(Boolean).slice(0, 8),
+    accion_recomendada: tipo === 'informativa' ? '' : txt(es.accion_recomendada, 1500)
   };
 
   // 3) Hallazgos: los códigos se comprueban contra el FODA

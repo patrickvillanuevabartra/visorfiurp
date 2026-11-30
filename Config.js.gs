@@ -1638,7 +1638,8 @@ function etiquetaNivel(tipo, idx) {
 // Guarda lo que el administrador aprobó del análisis de Urpito.
 // a = { id, por, justificacion,
 //       clasificacion: { pestel:'Dim › Sub', ... },
-//       estrategica: { tipo:'riesgo'|'oportunidad'|'informativa', probabilidad, impacto } (opcional),
+//       estrategica: { tipo:'riesgo'|'oportunidad'|'informativa', probabilidad, impacto,
+//                      descripcion, actores:[...], accion_recomendada } (opcional),
 //       foda_existentes: ['A18','O22'],
 //       foda_nuevos: [{ tipo:'amenaza'|'oportunidad'|'debilidad', texto }],
 //       mpc: { fce, kpi, competidor, nivel_competidor, que_implemento, ... } o null }
@@ -1648,8 +1649,9 @@ function aprobarAnalisisUrpito(a) {
   if (!recId) return {ok:false, error:'noticia no encontrada'};
   var avisos = [], creados = { foda: [], mpc: false };
   var enlace = PORTAL_PUBLIC_URL + '?abrir=' + encodeURIComponent(a.id);
-  var titulo = '';
-  try { titulo = (obtenerNormas().filter(function(n){ return String(n.id) === String(a.id); })[0] || {}).titulo || ''; } catch(e){}
+  var noticia = {};
+  try { noticia = obtenerNormas().filter(function(n){ return String(n.id) === String(a.id); })[0] || {}; } catch(e){}
+  var titulo = noticia.titulo || '';
   var evidencia = 'Detectado en el VISOR: «' + titulo + '» — ' + enlace;
 
   // 1) Amenazas, oportunidades o debilidades NUEVAS (solo si el admin las marcó)
@@ -1716,6 +1718,15 @@ function aprobarAnalisisUrpito(a) {
     vals[F.indice_ro]    = idx ? String(idx) : '';
     vals[F.nivel_ro]     = t ? etiquetaNivel(t, idx) : '';
     vals[F.riesgo]       = t === 'riesgo' ? claveRiesgo(idx) : 'ninguno';
+    // Descripción, actores y acción recomendada: los mismos campos del formulario
+    // «¿Qué vas a registrar?». Si queda informativa, no se borra lo que ya había.
+    if (t) {
+      var rd = noticia.riesgoDetalle || {};
+      if (a.estrategica.descripcion !== undefined) rd.conflicto = String(a.estrategica.descripcion || '');
+      if (a.estrategica.actores !== undefined) rd.focos = (a.estrategica.actores || []).map(String).filter(Boolean);
+      if (a.estrategica.accion_recomendada !== undefined) rd.acrecom = String(a.estrategica.accion_recomendada || '');
+      vals[F.riesgoDetalle_json] = JSON.stringify(rd);
+    }
   }
   var url = QUINTA_BASE + '/apps/' + APP_ID + '/dtypes/' + recId + '.json';
   var resp = UrlFetchApp.fetch(url, { method:'put', contentType:'application/json',
