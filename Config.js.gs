@@ -1453,15 +1453,21 @@ function toggleLikeComentario(idCom, email, nombre) {
 
 // ====== CLASIFICACIÓN POR DIMENSIONES (etapa 1) =============================
 // Lee todas las filas de una tabla de QuintaDB (paginando de 20 en 20).
+var LEER_ESTRICTO = false;   // en la captura se activa: mejor no capturar que duplicar
 function leerTablaCompleta(entityId) {
   var filas = [];
   var page = 1;
   while (page <= 100) {
     var url = QUINTA_BASE + '/apps/' + APP_ID + '/dtypes/entity/' + entityId
             + '.json?rest_api_key=' + encodeURIComponent(getApiKey()) + '&page=' + page;
-    var resp = UrlFetchApp.fetch(url, {method:'get', muteHttpExceptions:true});
-    if (resp.getResponseCode() !== 200) break;
-    var data; try { data = JSON.parse(resp.getContentText()); } catch(ex){ break; }
+    var data = null;
+    // Si QuintaDB falla en una página, se reintenta: una lectura incompleta provocaría duplicados.
+    for (var intento = 0; intento < 3 && !data; intento++) {
+      if (intento) Utilities.sleep(1500 * intento);
+      var resp = UrlFetchApp.fetch(url, {method:'get', muteHttpExceptions:true});
+      if (resp.getResponseCode() === 200) { try { data = JSON.parse(resp.getContentText()); } catch(ex){ data = null; } }
+    }
+    if (!data) { if (LEER_ESTRICTO) throw new Error('QuintaDB no respondió al leer la tabla (página ' + page + ')'); break; }
     if (!data.records || !data.records.length) break;
     for (var i=0;i<data.records.length;i++) filas.push(data.records[i]);
     if (data.records.length < 20) break;
@@ -1858,13 +1864,14 @@ function leerFeed(xml) {
     if (fecha && isNaN(fecha.getTime())) fecha = null;
     var texto = textoDeFeed(etiquetaFeed(b, ['content:encoded', 'description', 'summary', 'content']));
     var medio = textoDeFeed(etiquetaFeed(b, ['source', 'dc:creator', 'author']));
+    var medioUrl = decodificarEntidades((b.match(/<source[^>]*url=["']([^"']+)["']/i) || [])[1] || '');
     // Google Alerts envuelve el enlace real en google.com/url?q=...
     var real = enlace.match(/^https?:\/\/(www\.)?google\.[a-z.]+\/url\?(?:.*&)?(?:q|url)=([^&]+)/i);
     if (real) { try { enlace = decodeURIComponent(real[2]); } catch (e) {} }
     // Google Noticias agrega « - Medio» al final del título y repite título y medio en el texto.
     if (medio && titulo.slice(-(medio.length + 3)) === ' - ' + medio) titulo = titulo.slice(0, -(medio.length + 3)).trim();
     if (titulo && texto.replace(/\s+/g, ' ').indexOf(titulo) === 0 && texto.length <= titulo.length + medio.length + 5) texto = '';
-    if (titulo || enlace) items.push({ titulo: titulo, enlace: enlace, guid: guid, fecha: fecha, texto: texto, medio: medio });
+    if (titulo || enlace) items.push({ titulo: titulo, enlace: enlace, guid: guid, fecha: fecha, texto: texto, medio: medio, medioUrl: medioUrl });
   });
   return items;
 }
@@ -1885,7 +1892,7 @@ function claveEnlace(url) {
 // Cada publicación es un <li class="hover:bg-gray-70 …"> con el título enlazado, el sumilla
 // en <div id="p-filter-item-…"> y la fecha en <time datetime="AAAA-MM-DD …">.
 function esGobPe(url) {
-  return /^https?:\/\/(www\.)?gob\.pe\/institucion\/[^\/?#]+\/(normas-y-documentos|normas-legales|informes-publicaciones)/i.test(String(url || ''));
+  return /^https?:\/\/(www\.)?gob\.pe\/institucion\/[^\/?#]+\/(normas-y-documentos|normas-legales|informes-publicaciones|noticias)/i.test(String(url || ''));
 }
 function seccionesGobPe(url) {
   var m = String(url).match(/^https?:\/\/(?:www\.)?gob\.pe\/institucion\/([^\/?#]+)\/([a-z-]+)/i);
@@ -1902,8 +1909,8 @@ function leerGobPe(url) {
   return leerHtmlGobPe(resp.getContentText(), url);
 }
 function leerHtmlGobPe(html, url) {
-  var seccion = /informes-publicaciones/.test(url) ? 'Informes y publicaciones' : 'Normas legales';
-  var ruta = /informes-publicaciones/.test(url) ? 'informes-publicaciones' : 'normas-legales';
+  var ruta = /informes-publicaciones/.test(url) ? 'informes-publicaciones' : (/\/noticias/.test(url) ? 'noticias' : 'normas-legales');
+  var seccion = { 'informes-publicaciones': 'Informes y publicaciones', 'noticias': 'Noticias', 'normas-legales': 'Normas legales' }[ruta];
   var items = [];
   var partes = String(html || '').split(/<li[^>]*class="[^"]*hover:bg-gray-70[^"]*"[^>]*>/i);
   partes.shift();
@@ -1975,7 +1982,10 @@ function listarBandeja() {
     var d = (peso[a.relevancia] != null ? peso[a.relevancia] : 2) - (peso[b.relevancia] != null ? peso[b.relevancia] : 2);
     return d || (fechaOrden(b.fecha) - fechaOrden(a.fecha));
   });
-  pend.forEach(function(x){ x.texto = x.texto.slice(0, 3000); });
+  pend.forEach(function(x){
+    x.texto = x.texto.slice(0, 3000);
+    x.confianza = /^gob\.pe ·/.test(x.fuente) ? 2 : confianzaFuente(x.enlace, '', String(x.fuente || '').replace(/^.*\(([^)]*)\)\s*$/, '$1'));
+  });
   var props = PropertiesService.getScriptProperties();
   return { ok: true, pendientes: pend,
            publicadas: todo.filter(function(x){ return x.estado === 'Publicada'; }).length,
@@ -2002,7 +2012,10 @@ function capturarFuentes() {
     // Se evita repetir por enlace y también por título (la misma norma puede llegar
     // desde gob.pe y desde Google Noticias con enlaces distintos).
     var claveTitulo = function(t){ t = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); return t.length >= 20 ? 't:' + t : ''; };
-    leerBandeja().forEach(function(x){ vistos[claveEnlace(x.enlace)] = true; var kt = claveTitulo(x.titulo); if (kt) vistos[kt] = true; });
+    LEER_ESTRICTO = true;
+    var bandeja;
+    try { bandeja = leerBandeja(); } finally { LEER_ESTRICTO = false; }
+    bandeja.forEach(function(x){ vistos[claveEnlace(x.enlace)] = true; var kt = claveTitulo(x.titulo); if (kt) vistos[kt] = true; });
     var fuentes = listarFuentes().fuentes.filter(function(f){ return f.activa && f.feed; });
     var nuevas = [], resumen = [];
     fuentes.forEach(function(f){
@@ -2023,8 +2036,10 @@ function capturarFuentes() {
           items = leerFeed(resp.getContentText());
           if (!items.length) throw new Error('el feed no trae publicaciones (¿enlace correcto?)');
         }
-        items.forEach(function(it, i){ it._i = i; });
-        items.sort(function(a, b){ return ((b.fecha ? b.fecha.getTime() : 0) - (a.fecha ? a.fecha.getTime() : 0)) || (a._i - b._i); });
+        // Primero las fuentes oficiales, luego las confiables, y dentro de cada grupo lo más reciente.
+        items.forEach(function(it, i){ it._i = i; it.confianza = esGobPe(f.feed) ? 2 : confianzaFuente(it.enlace, it.medioUrl, it.medio); });
+        items.sort(function(a, b){ return (b.confianza - a.confianza) ||
+          ((b.fecha ? b.fecha.getTime() : 0) - (a.fecha ? a.fecha.getTime() : 0)) || (a._i - b._i); });
         var n = 0;
         items.slice(0, maximo).forEach(function(it){
           var k = claveEnlace(it.enlace || it.guid || it.titulo);
@@ -2041,7 +2056,7 @@ function capturarFuentes() {
             titulo: titulo.slice(0, 300), enlace: it.enlace || it.guid,
             fuente: f.nombre + (it.medio && f.nombre.indexOf(it.medio) < 0 ? ' (' + it.medio.slice(0, 60) + ')' : ''),
             fecha: it.fecha ? Utilities.formatDate(it.fecha, 'America/Lima', 'd/M/yyyy HH:mm') : '',
-            texto: it.texto.slice(0, 6000)
+            texto: it.texto.slice(0, 6000), confianza: it.confianza
           });
           n++;
         });
@@ -2052,6 +2067,11 @@ function capturarFuentes() {
       resumen.push({ fuente: f.nombre, resultado: resultado });
       actualizarRegistroQuinta(f.recordId, (function(){ var v = {}; v[FFUE.ultima] = hoyTxt; v[FFUE.resultado] = resultado; return v; })());
     });
+
+    // La misma noticia suele llegar desde varios medios: se conserva una sola,
+    // la de la fuente más confiable (oficial > medio confiable > otros).
+    var dup = elegirMejorFuente(nuevas, bandeja);
+    nuevas = dup.nuevas;
 
     // Urpito evalúa la relevancia (si falla, quedan «Sin evaluar»)
     evaluarRelevancia(nuevas);
@@ -2074,13 +2094,75 @@ function capturarFuentes() {
     PropertiesService.getScriptProperties().setProperty('ULTIMA_CAPTURA', hoyTxt);
     var re = { evaluadas: 0 };
     if ((new Date()).getTime() - ahora.getTime() < 180000) { try { re = reevaluarPendientes(20); } catch (e) {} }
-    return { ok: true, nuevas: creadas, reevaluadas: re.evaluadas, fuentes: resumen, fecha: hoyTxt };
+    return { ok: true, nuevas: creadas, reevaluadas: re.evaluadas, reemplazadas: dup.reemplazadas, duplicadas: dup.omitidas,
+             fuentes: resumen, fecha: hoyTxt };
   } finally {
     lock.releaseLock();
   }
 }
 
 // Pide a Urpito la relevancia de cada captura, por lotes.
+// ---- Confianza de la fuente ----
+// 2 = oficial (Estado peruano, organismos, universidades en su propio sitio)
+// 1 = medio de comunicación confiable de alcance nacional
+// 0 = otros (medios locales poco conocidos, redes sociales, blogs)
+var DOMINIOS_OFICIALES = /(^|\.)(gob\.pe|elperuano\.pe|andina\.pe|edu\.pe|sunedu\.gob\.pe|sineace\.gob\.pe|concytec\.gob\.pe|congreso\.gob\.pe|icacit\.org\.pe|abet\.org|unesco\.org|oecd\.org|bancomundial\.org|worldbank\.org)$/i;
+var DOMINIOS_CONFIABLES = /(^|\.)(rpp\.pe|elcomercio\.pe|larepublica\.pe|gestion\.pe|peru21\.pe|infobae\.com|diariocorreo\.pe|expreso\.com\.pe|canaln\.pe|tvperu\.gob\.pe|semanaeconomica\.com|americatv\.com\.pe|latina\.pe|panamericana\.pe|ojo-publico\.com|convoca\.pe|idl-reporteros\.pe|elbuho\.pe|exitosanoticias\.pe|bbc\.com|elpais\.com|cnnespanol\.cnn\.com|efe\.com|europapress\.es|forbes\.pe|universidadperu\.com|educacionalfuturo\.com)$/i;
+var MEDIOS_OFICIALES = /^(plataforma del estado peruano|gob\.pe|el peruano|andina|sunedu|minedu|sineace|concytec|congreso de la rep[uú]blica|tv per[uú])/i;
+var MEDIOS_CONFIABLES = /^(rpp|el comercio|la rep[uú]blica|gesti[oó]n|per[uú] ?21|infobae|diario correo|correo|expreso|canal n|semana econ[oó]mica|am[eé]rica tv|latina|panamericana|ojo p[uú]blico|convoca|idl|el b[uú]ho|exitosa|bbc|el pa[ií]s|cnn|efe|europa press|forbes)/i;
+function dominioDe(url) { return (String(url || '').toLowerCase().match(/^https?:\/\/([^\/?#]+)/) || [])[1] || ''; }
+function confianzaFuente(enlace, medioUrl, medio) {
+  var dominios = [dominioDe(medioUrl), dominioDe(enlace)].filter(function(d){ return d && !/news\.google\.|google\.com$/.test(d); })
+                 .map(function(d){ return d.replace(/^www\./, ''); });
+  if (dominios.some(function(d){ return DOMINIOS_OFICIALES.test(d); }) || MEDIOS_OFICIALES.test(String(medio || '').trim())) return 2;
+  if (/^universidad\b/i.test(String(medio || '').trim())) return 2;     // la universidad informando de sí misma
+  if (dominios.some(function(d){ return DOMINIOS_CONFIABLES.test(d); }) || MEDIOS_CONFIABLES.test(String(medio || '').trim())) return 1;
+  return 0;
+}
+// Palabras significativas de un título, para reconocer la misma noticia contada por distintos medios.
+var PALABRAS_VACIAS = ' el la los las un una unos unas de del al en y o u a por para con sin sobre entre tras que se su sus es son fue ha han lo le les mas más ya como este esta estos estas ese esa hoy tras ante '; 
+function palabrasClave(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9ñ ]+/g, ' ')
+    .split(/\s+/).filter(function(w){ return w.length > 2 && PALABRAS_VACIAS.indexOf(' ' + w + ' ') < 0; })
+    .map(function(w){ return w.replace(/(es|s)$/, ''); });
+}
+function mismaNoticia(a, b) {
+  var A = palabrasClave(a), B = palabrasClave(b);
+  if (A.length < 3 || B.length < 3) return false;
+  // Si ambos títulos tienen números (n.° de norma, cifras), deben coincidir: RM 715 no es RM 716.
+  var nums = function(L){ return L.filter(function(w){ return /\d/.test(w); }).sort().join(' '); };
+  if (nums(A) && nums(B) && nums(A) !== nums(B)) return false;
+  var setB = {}; B.forEach(function(w){ setB[w] = 1; });
+  var comunes = {}; A.forEach(function(w){ if (setB[w]) comunes[w] = 1; });
+  var n = Object.keys(comunes).length;
+  return n >= 4 && n / Math.min(A.length, B.length) >= 0.6;
+}
+// Deja una sola versión de cada noticia, la de la fuente más confiable.
+// Si la bandeja ya tiene la noticia de una fuente menos confiable (y aún no se publicó),
+// se reemplaza por la nueva versión oficial o confiable.
+function elegirMejorFuente(nuevas, bandeja) {
+  var orden = nuevas.slice().sort(function(a, b){ return (b.confianza || 0) - (a.confianza || 0); });
+  var quedan = [], reemplazadas = 0, omitidas = 0;
+  orden.forEach(function(x){
+    if (quedan.some(function(q){ return mismaNoticia(q.titulo, x.titulo); })) { omitidas++; return; }
+    var previa = (bandeja || []).filter(function(r){ return mismaNoticia(r.titulo, x.titulo); })[0];
+    if (previa) {
+      var confPrevia = confianzaFuente(previa.enlace, '', String(previa.fuente || '').replace(/^.*\(([^)]*)\)\s*$/, '$1'));
+      if (/^gob\.pe ·/.test(previa.fuente || '')) confPrevia = 2;
+      if ((x.confianza || 0) > confPrevia && (previa.estado === 'Pendiente' || previa.estado === 'En espera')) {
+        var v = {};
+        v[FBAN.titulo] = x.titulo; v[FBAN.enlace] = x.enlace; v[FBAN.fuente] = x.fuente; v[FBAN.fecha] = x.fecha;
+        v[FBAN.texto] = x.texto; v[FBAN.sugerido] = '';
+        actualizarRegistroQuinta(previa.recordId, v);
+        reemplazadas++;
+      } else omitidas++;
+      return;
+    }
+    quedan.push(x);
+  });
+  return { nuevas: quedan, reemplazadas: reemplazadas, omitidas: omitidas };
+}
+
 function evaluarRelevancia(lista) {
   if (!lista.length) return;
   var ctx = {};

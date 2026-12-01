@@ -383,6 +383,10 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .ban-apagar{text-align:right;margin:-6px 0 12px;}
 .ban-apagar .btn-cancel{font-size:14px;padding:7px 14px;}
 .ban-alerta{color:#B91C1C;}
+.ban-conf{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:20px;}
+.ban-conf-of{background:#DCFCE7;color:#166534;}
+.ban-conf-co{background:#E0F2FE;color:#075985;}
+.ban-conf-ot{background:#F1F5F9;color:#64748B;}
 .urp-redactar{margin-top:10px;display:flex;flex-direction:column;gap:6px;}
 .ibt-urp-redactar{align-self:flex-start;padding:10px 16px;border-radius:9px;border:1.5px solid #BBF7D0;background:#F0FDF4;color:#0f8f5e;font-weight:700;font-size:16px;cursor:pointer;font-family:inherit;}
 .ibt-urp-redactar:disabled{opacity:.6;cursor:wait;}
@@ -2399,6 +2403,7 @@ function banTarjeta(x){
   var titulo = x.sugerido || x.titulo;
   return "<div class='ban-item' id='ban-" + id + "'>" +
     "<div class='ban-cab'>" + (BAN.vistasAntes && !BAN.vistasAntes[x.recordId] ? "<span class='ban-nueva'>Nueva</span>" : "") + "<span class='ban-r " + r.cls + "'>" + r.t + "</span>" +
+    (x.confianza === 2 ? "<span class='ban-conf ban-conf-of'>&#10004; Fuente oficial</span>" : x.confianza === 1 ? "<span class='ban-conf ban-conf-co'>Medio confiable</span>" : (x.confianza === 0 ? "<span class='ban-conf ban-conf-ot'>Fuente no verificada</span>" : "")) +
     "<span class='ban-meta'>" + esc(x.fuente || "") + (x.fecha ? " · " + esc(x.fecha) : "") + "</span></div>" +
     "<div class='ban-orig'>" + esc(x.titulo) + "</div>" +
     (banEsNorma(x) ? "<div class='ban-sumilla'><b>Qué dispone:</b> " + esc(String(x.texto).split(/\n\nDocumento:/)[0]) + "</div>" : "") +
@@ -2580,7 +2585,7 @@ function banPintarFuentes(){
   h += "<details class='ban-ayuda'><summary>¿Cómo obtengo el enlace RSS de una fuente?</summary><div>" +
        "<p><b>Página de Facebook:</b> entre a <b>rss.app</b>, elija «Create RSS Feed», pegue la dirección de la página (debe ser una página pública, no un perfil personal) y copie el enlace que termina en <b>.xml</b>.</p>" +
        "<p><b>Google Alerts:</b> en <b>google.com/alerts</b> cree la alerta y en «Mostrar opciones» elija <b>Enviar a: Feed RSS</b>. Luego copie el enlace del ícono RSS.</p>" +
-       "<p><b>Normas y documentos de una entidad del Estado (gob.pe):</b> no necesita RSS. Pegue directamente el enlace de su sección «Normas y documentos», por ejemplo <b>https://www.gob.pe/institucion/minedu/normas-y-documentos</b>. Reviso sus normas legales y sus informes y publicaciones.</p>" +
+       "<p><b>Normas y documentos de una entidad del Estado (gob.pe):</b> no necesita RSS. Pegue directamente el enlace de su sección «Normas y documentos», por ejemplo <b>https://www.gob.pe/institucion/minedu/normas-y-documentos</b>. Reviso sus normas legales y sus informes y publicaciones. Para sus <b>noticias oficiales</b>, pegue el enlace de su sección «Noticias», por ejemplo <b>https://www.gob.pe/institucion/sunedu/noticias</b>.</p>" +
        "<p><b>Google Noticias:</b> use <b>https://news.google.com/rss/search?q=PALABRAS&hl=es-419&gl=PE&ceid=PE:es-419</b>, reemplazando PALABRAS por lo que quiera vigilar (los espacios con +).</p></div></details>";
   (BAN.fuentes || []).forEach(function(f){
     var err = /^Error/.test(f.resultado || "");
@@ -2594,7 +2599,7 @@ function banPintarFuentes(){
   });
   h += "<div class='urp-sec'><div class='urp-sec-t'>Agregar una fuente</div>" +
        "<div class='urp-fila'><div><label for='ban-nf-nom'>Nombre</label><input id='ban-nf-nom' placeholder='Ej.: Facebook · Federación de Estudiantes'></div>" +
-       "<div><label for='ban-nf-tipo'>Tipo</label><select id='ban-nf-tipo'><option>Facebook</option><option>gob.pe normas</option><option>Google Noticias</option><option>Google Alerts</option><option>Web oficial</option></select></div></div>" +
+       "<div><label for='ban-nf-tipo'>Tipo</label><select id='ban-nf-tipo'><option>Facebook</option><option>gob.pe normas</option><option>gob.pe noticias</option><option>Google Noticias</option><option>Google Alerts</option><option>Web oficial</option></select></div></div>" +
        "<label for='ban-nf-feed'>Enlace del feed RSS (o de «Normas y documentos» en gob.pe)</label><input id='ban-nf-feed' placeholder='https://rss.app/feeds/....xml'>" +
        "<div class='ban-acc'><button class='btn-save' onclick='banAgregarFuente()'>Agregar fuente</button></div></div>";
   h += "<div class='modal-btns'><button class='btn-cancel' onclick='banCerrar()'>Cerrar</button></div>";
