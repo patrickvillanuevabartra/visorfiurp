@@ -2015,6 +2015,10 @@ function capturarFuentes() {
         var n = 0;
         items.slice(0, maximo).forEach(function(it){
           var k = claveEnlace(it.enlace || it.guid || it.titulo);
+          // Una norma que llega por Google Noticias solo trae su número (sin sumilla).
+          // Se omite: las normas se leen completas desde «Normas y documentos» de gob.pe.
+          if (!esGobPe(f.feed) && !String(it.texto || '').trim() &&
+              /^(resoluci[oó]n|decreto|ley|directiva|acuerdo|oficio|circular)\b[^:]{0,80}\bn\.?\s*[°º]?\s*\d/i.test(it.titulo || '')) return;
           var kt = claveTitulo(it.titulo);
           if (!k || vistos[k] || (kt && vistos[kt])) return;
           if (it.fecha && it.fecha.getTime() < limite) return;

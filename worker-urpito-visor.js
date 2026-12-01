@@ -35,7 +35,7 @@
 ============================================================================ */
 
 /* --- Sello de versión: cámbialo en cada despliegue ----------------------- */
-const VERSION = 'v1.3 · 2026-12-01 · filtro más exigente para normas de gob.pe';
+const VERSION = 'v1.4 · 2026-12-01 · títulos que dicen de qué trata la norma';
 
 /* --- Modelo -------------------------------------------------------------- */
 const MODELO_POR_DEFECTO = 'gemini-flash-lite-latest';
@@ -520,7 +520,11 @@ export default {
           (x.fecha ? ' · ' + x.fecha : '') + (x.texto ? '\n' + x.texto : '')).join('\n\n') +
         '\n\nResponde SOLO con JSON: {"resultados":[{"n":número,"relevancia":"Alta"|"Media"|"Baja"|"No relevante",' +
         '"motivo":"una frase sencilla: por qué importa (o no) a la Facultad",' +
-        '"titulo_sugerido":"título claro y neutral para el VISOR, máximo 15 palabras"}]} con una entrada por publicación.';
+        '"titulo_sugerido":"título claro y neutral para el VISOR, máximo 20 palabras"}]} con una entrada por publicación.\n' +
+        'Título sugerido: debe decir DE QUÉ TRATA, no solo repetir el número. En normas y documentos, describe lo que ' +
+        'dispone la norma según su texto y pon el número al final entre paréntesis, por ejemplo: ' +
+        '"MINEDU aprueba criterios de priorización de inversiones del sector Educación (RM N.° 715-2026-MINEDU)". ' +
+        'Nunca inventes el contenido: si no tienes el texto de la norma, deja el título original y en el motivo indica que no se conoce su contenido.';
       const { r, modelo: usado } = await llamarConRespaldo(modelo, clave, [{ role: 'user', parts: [{ text: prompt }] }], TIMEOUT_MS);
       if (!r || r.estado !== 200) {
         const det = (r && r.datos && r.datos.error && r.datos.error.message) || ('código ' + (r ? r.estado : 0));

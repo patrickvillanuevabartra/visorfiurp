@@ -383,6 +383,7 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .ban-apagar{text-align:right;margin:-6px 0 12px;}
 .ban-apagar .btn-cancel{font-size:14px;padding:7px 14px;}
 .ban-alerta{color:#B91C1C;}
+.ban-sumilla{font-size:17px;line-height:1.5;color:#1e293b;margin:2px 0 8px;}
 .ban-mini{font-size:14px !important;padding:4px 10px !important;margin-left:6px;}
 .ban-cuenta-vista{background:#E2E8F0;color:#334155;}
 .ban-nueva{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:20px;background:#DC2626;color:white;}
@@ -2274,6 +2275,8 @@ function banActualizarContador(){
 }
 // Capturas ya vistas por este administrador (se guardan en este navegador).
 // Rojo = capturas nuevas que todavía no ha visto. Gris = ya las vio, pero siguen sin publicar ni descartar.
+// Una norma cuyo título es solo su número: se muestra su sumilla a la vista.
+function banEsNorma(x){ return !!(x.texto && /^(resoluci[oó]n|decreto|ley|directiva|acuerdo|oficio|circular)\b[^:]{0,80}\bn\.?\s*[°º]?\s*\d/i.test(x.titulo||"")); }
 function banPocoRelevante(x){ return x.relevancia === "Baja" || x.relevancia === "No relevante"; }
 function banVistas(){ try{ return JSON.parse(localStorage.getItem("visor_ban_vistas")||"{}"); }catch(e){ return {}; } }
 function banMarcarVistas(){
@@ -2376,6 +2379,7 @@ function banTarjeta(x){
     "<div class='ban-cab'>" + (BAN.vistasAntes && !BAN.vistasAntes[x.recordId] ? "<span class='ban-nueva'>Nueva</span>" : "") + "<span class='ban-r " + r.cls + "'>" + r.t + "</span>" +
     "<span class='ban-meta'>" + esc(x.fuente || "") + (x.fecha ? " · " + esc(x.fecha) : "") + "</span></div>" +
     "<div class='ban-orig'>" + esc(x.titulo) + "</div>" +
+    (banEsNorma(x) ? "<div class='ban-sumilla'><b>Qué dispone:</b> " + esc(String(x.texto).split(/\n\nDocumento:/)[0]) + "</div>" : "") +
     (x.motivo ? "<div class='urp-porque'><b>Urpito:</b> " + esc(x.motivo) + "</div>" : "") +
     (x.texto ? "<details class='ban-texto'><summary>Leer el texto capturado</summary><div>" + esc(x.texto).replace(/\n/g, "<br>") + "</div></details>" : "") +
     "<label for='ban-t-" + id + "'>Título con el que se publicará</label>" +
