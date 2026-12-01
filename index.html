@@ -377,6 +377,11 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .ban-tabs button.activa{background:var(--primary);border-color:var(--primary);color:white;}
 .ban-estado{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:16px;}
 .ban-estado .btn-cancel{margin-left:auto;font-size:15px;padding:9px 16px;}
+.ban-activar{display:flex;flex-wrap:wrap;align-items:center;gap:12px 18px;font-size:16px;line-height:1.5;}
+.ban-activar div{flex:1 1 420px;}
+.ban-activar .btn-save{font-size:17px;padding:12px 20px;}
+.ban-apagar{text-align:right;margin:-6px 0 12px;}
+.ban-apagar .btn-cancel{font-size:14px;padding:7px 14px;}
 .ban-alerta{color:#B91C1C;}
 .ban-item{border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin-bottom:14px;background:white;}
 .ban-cab{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:8px;}
@@ -2322,9 +2327,12 @@ function banPintar(){
        "<span><b>" + relevantes.length + "</b> por revisar</span>" +
        (ruido.length ? "<span><b>" + ruido.length + "</b> que Urpito considera no relevantes</span>" : "") +
        "<span>Última revisión: <b>" + esc(d.ultima_captura || "todavía ninguna") + "</b></span>" +
-       "<span>" + (d.automatica ? "Revisión automática: <b>activa, cada hora</b>" : "<b class='ban-alerta'>Revisión automática sin activar</b>") + "</span>" +
+       "<span>" + (d.automatica ? "Revisión automática: <b>activa, cada hora</b>" : "<b class='ban-alerta'>Revisión automática apagada</b>") + "</span>" +
        "<button class='btn-cancel' id='banCapturar' onclick='banCapturarAhora()'>&#8635; Revisar las fuentes ahora</button></div>";
-  if(!d.automatica) h += "<div class='urp-aviso'>La revisión automática se activa una sola vez desde el editor de Apps Script, ejecutando la función <b>instalarCapturaAutomatica</b>. Mientras tanto puede usar «Revisar las fuentes ahora».</div>";
+  if(!d.automatica) h += "<div class='urp-aviso ban-activar'><div>La revisión automática está apagada: las fuentes solo se revisan cuando usted pulsa «Revisar las fuentes ahora». " +
+       "Al activarla, reviso las fuentes <b>cada hora</b>, también de noche y en feriados, sin que nadie tenga el VISOR abierto.</div>" +
+       "<button class='btn-save' id='banAuto' onclick='banAutomatica(true)'>&#9654; Activar la revisión automática</button></div>";
+  else h += "<div class='ban-apagar'><button class='btn-cancel' id='banAuto' onclick='banAutomatica(false)'>Detener la revisión automática</button></div>";
   if(!relevantes.length && !ruido.length) h += "<div class='urp-vacio' style='padding:20px 0;'>No hay capturas pendientes. Todo está revisado.</div>";
   relevantes.forEach(function(x){ h += banTarjeta(x); });
   if(ruido.length){
@@ -2389,6 +2397,25 @@ function banPublicar(recordId){
       cargarNormas();
     });
   }, "Publicar", false);
+}
+function banAutomatica(activar){
+  var hacer = function(){
+    var b = document.getElementById("banAuto");
+    if(b){ b.disabled = true; b.textContent = activar ? "Activando…" : "Deteniendo…"; }
+    banJsonp("captura_activar=" + (activar ? "1" : "0"), function(r){
+      if(!r.ok){
+        if(b){ b.disabled = false; b.innerHTML = activar ? "&#9654; Activar la revisión automática" : "Detener la revisión automática"; }
+        var box = document.createElement("div"); box.className = "urp-aviso urp-aviso-err";
+        box.textContent = r.error || "No se pudo cambiar la revisión automática.";
+        if(b && b.parentNode) b.parentNode.appendChild(box);
+        return;
+      }
+      BAN.datos.automatica = r.automatica; banPintar(); banActualizarContador();
+      tst(r.automatica ? "Revisión automática activada: cada hora" : "Revisión automática detenida");
+    });
+  };
+  if(activar) hacer();
+  else sfc("¿Detener la revisión automática? Las fuentes solo se revisarán cuando usted lo pida.", hacer, "Detener", true);
 }
 function banCapturarAhora(){
   var b = document.getElementById("banCapturar");

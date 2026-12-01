@@ -327,6 +327,9 @@ function doGet(e) {
   if (params.capturar_ahora) {
     return jsonp(cb, capturarFuentes());
   }
+  if (params.captura_activar) {             // botón «Activar la revisión automática» de la bandeja
+    return jsonp(cb, cambiarCapturaAutomatica(params.captura_activar !== '0'));
+  }
   if (params.contexto_urpito) {             // contexto que Urpito necesita para analizar
     return jsonp(cb, obtenerContextoUrpito(params.fresco === '1'));
   }
@@ -2055,6 +2058,18 @@ function instalarCapturaAutomatica() {
   ScriptApp.newTrigger('capturarFuentes').timeBased().everyHours(1).create();
   Logger.log('Listo: la captura automática se ejecutará cada hora.');
   Logger.log(JSON.stringify(capturarFuentes()));
+}
+// Activa o detiene la revisión automática desde el VISOR (sin entrar al editor).
+function cambiarCapturaAutomatica(activar) {
+  try {
+    ScriptApp.getProjectTriggers().forEach(function(t){
+      if (t.getHandlerFunction() === 'capturarFuentes') ScriptApp.deleteTrigger(t);
+    });
+    if (activar) ScriptApp.newTrigger('capturarFuentes').timeBased().everyHours(1).create();
+    return { ok: true, automatica: activar };
+  } catch (e) {
+    return { ok: false, error: 'Google aún no autoriza al VISOR a programar tareas. Abra el editor de Apps Script, ejecute una vez la función instalarCapturaAutomatica y acepte los permisos. (' + e.message + ')' };
+  }
 }
 function detenerCapturaAutomatica() {
   ScriptApp.getProjectTriggers().forEach(function(t){
