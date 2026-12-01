@@ -2328,7 +2328,7 @@ function banPintar(){
   if(!relevantes.length && !ruido.length) h += "<div class='urp-vacio' style='padding:20px 0;'>No hay capturas pendientes. Todo está revisado.</div>";
   relevantes.forEach(function(x){ h += banTarjeta(x); });
   if(ruido.length){
-    h += "<details class='ban-ruido'" + (BAN.verTodo ? " open" : "") + " ontoggle='BAN.verTodo=this.open'><summary>Ver las " + ruido.length + " capturas que Urpito considera no relevantes</summary>";
+    h += "<details class='ban-ruido'" + (BAN.verTodo ? " open" : "") + " ontoggle='BAN.verTodo=this.open'><summary>" + (ruido.length===1 ? "Ver la captura que Urpito considera no relevante" : "Ver las " + ruido.length + " capturas que Urpito considera no relevantes") + "</summary>";
     ruido.forEach(function(x){ h += banTarjeta(x); });
     h += "<button class='btn-cancel' onclick='banDescartarRuido()'>Descartar todas las no relevantes</button></details>";
   }
