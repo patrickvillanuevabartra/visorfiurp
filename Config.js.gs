@@ -1955,7 +1955,9 @@ function leerBandeja() {
 function listarBandeja() {
   var todo = leerBandeja();
   var peso = { 'Alta':0, 'Media':1, 'Sin evaluar':2, 'Baja':3, 'No relevante':4 };
-  var pend = todo.filter(function(x){ return x.estado === 'Pendiente'; });
+  // Solo llega a la bandeja lo que Urpito ya calificó. Lo que espera su calificación no se muestra.
+  var enEspera = function(x){ return x.estado === 'En espera' || (x.estado === 'Pendiente' && x.relevancia === 'Sin evaluar'); };
+  var pend = todo.filter(function(x){ return x.estado === 'Pendiente' && !enEspera(x); });
   pend.sort(function(a, b){
     var d = (peso[a.relevancia] != null ? peso[a.relevancia] : 2) - (peso[b.relevancia] != null ? peso[b.relevancia] : 2);
     return d || (fechaOrden(b.fecha) - fechaOrden(a.fecha));
@@ -1965,6 +1967,7 @@ function listarBandeja() {
   return { ok: true, pendientes: pend,
            publicadas: todo.filter(function(x){ return x.estado === 'Publicada'; }).length,
            descartadas: todo.filter(function(x){ return x.estado === 'Descartada'; }).length,
+           en_espera: todo.filter(enEspera).length,
            ultima_captura: props.getProperty('ULTIMA_CAPTURA') || '',
            automatica: tieneDisparadorCaptura() };
 }
@@ -2043,7 +2046,10 @@ function capturarFuentes() {
       v[FBAN.texto] = x.texto; v[FBAN.relevancia] = x.relevancia || 'Sin evaluar';
       // Lo que Urpito considera «No relevante» se guarda ya descartado: no llega a la bandeja,
       // pero queda registrado para no volver a capturarlo y para poder revisarlo en QuintaDB.
+      // Solo entra a la bandeja lo que Urpito ya calificó; lo demás queda «En espera»
+      // y se vuelve a pedir a Urpito en cada revisión.
       if (x.relevancia === 'No relevante') { v[FBAN.estado] = 'Descartada'; v[FBAN.revisado] = 'Urpito (automático)'; }
+      else if (!x.relevancia || x.relevancia === 'Sin evaluar') v[FBAN.estado] = 'En espera';
       else v[FBAN.estado] = 'Pendiente';
       v[FBAN.motivo] = x.motivo || ''; v[FBAN.sugerido] = x.sugerido || ''; v[FBAN.capturada] = hoyTxt;
       if (crearRegistroQuinta(ENTITY_BANDEJA, v).ok) creadas++;
@@ -2101,15 +2107,21 @@ function evaluarRelevancia(lista) {
 // (por ejemplo, porque Gemini estaba saturado). Se ejecuta al final de cada revisión
 // y desde el botón «Pedir a Urpito que las evalúe» de la bandeja.
 function reevaluarPendientes(maximo) {
-  var pend = leerBandeja().filter(function(x){ return x.estado === 'Pendiente' && x.relevancia === 'Sin evaluar'; })
+  var pend = leerBandeja().filter(function(x){ return x.estado === 'En espera' || (x.estado === 'Pendiente' && x.relevancia === 'Sin evaluar'); })
                           .slice(0, maximo || 30);
+  pend.forEach(function(x){ x.relevancia = ''; });
   if (!pend.length) return { ok: true, evaluadas: 0, quedan: 0 };
   evaluarRelevancia(pend);
   var hechas = 0, quedan = 0;
   pend.forEach(function(x){
-    if (!x.relevancia || x.relevancia === 'Sin evaluar') { quedan++; return; }
+    if (!x.relevancia || x.relevancia === 'Sin evaluar') {
+      quedan++;
+      if (x.estado !== 'En espera') { var w = {}; w[FBAN.estado] = 'En espera'; actualizarRegistroQuinta(x.recordId, w); }
+      return;
+    }
     var v = {};
     v[FBAN.relevancia] = x.relevancia; v[FBAN.motivo] = x.motivo || ''; v[FBAN.sugerido] = x.sugerido || '';
+    v[FBAN.estado] = 'Pendiente';
     if (x.relevancia === 'No relevante') { v[FBAN.estado] = 'Descartada'; v[FBAN.revisado] = 'Urpito (automático)'; }
     actualizarRegistroQuinta(x.recordId, v);
     hechas++;

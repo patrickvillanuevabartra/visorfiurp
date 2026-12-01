@@ -383,6 +383,7 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .ban-apagar{text-align:right;margin:-6px 0 12px;}
 .ban-apagar .btn-cancel{font-size:14px;padding:7px 14px;}
 .ban-alerta{color:#B91C1C;}
+.ban-mini{font-size:14px !important;padding:4px 10px !important;margin-left:6px;}
 .ban-cuenta-vista{background:#E2E8F0;color:#334155;}
 .ban-nueva{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:20px;background:#DC2626;color:white;}
 .ban-item{border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin-bottom:14px;background:white;}
@@ -2243,7 +2244,7 @@ var BAN_REL = {
   "Media": { cls: "ban-r-media", t: "Relevancia media" },
   "Baja": { cls: "ban-r-baja", t: "Relevancia baja" },
   "No relevante": { cls: "ban-r-no", t: "No relevante" },
-  "Sin evaluar": { cls: "ban-r-sin", t: "Urpito aún no la evaluó" }
+  "Sin evaluar": { cls: "ban-r-sin", t: "Urpito aún no la calificó" }
 };
 
 function banJsonp(params, ok, limiteMs){
@@ -2340,12 +2341,14 @@ function banPintar(){
   var relevantes = d.pendientes.filter(function(x){ return !banPocoRelevante(x); });
   var ruido = d.pendientes.filter(banPocoRelevante);
   var h = banCabecera();
-  h += "<div class='urp-intro'><b>Urpito:</b> Cada hora reviso las fuentes vigiladas y dejo aquí solo lo que puede importar a la Facultad, de lo más importante a lo menos. Lo que no tiene relación lo descarto yo mismo, y lo de relevancia baja queda plegado al final. " +
+  h += "<div class='urp-intro'><b>Urpito:</b> Cada hora reviso las fuentes vigiladas y dejo aquí solo lo que puede importar a la Facultad, de lo más importante a lo menos. Antes de que algo llegue aquí, lo leo y lo califico: lo que no tiene relación lo descarto yo mismo, y lo de relevancia baja queda plegado al final. " +
        "Nada aparece en el VISOR hasta que usted lo publique. Al publicar, la captura se convierte en noticia y se avisa por correo a los usuarios.<br>" +
        "<span style='font-size:15px;'>En el botón de la bandeja, el número <b style='color:#DC2626;'>rojo</b> son capturas nuevas que aún no ha visto; el número <b>gris</b> son las que ya vio y siguen esperando que las publique o descarte.</span></div>";
   h += "<div class='ban-estado'>" +
        "<span><b>" + relevantes.length + "</b> por revisar</span>" +
        (ruido.length ? "<span><b>" + ruido.length + "</b> poco relevantes</span>" : "") +
+       (d.en_espera ? "<span title='Capturas que Urpito todavía no calificó. No aparecen aquí hasta que las califique; lo reintento en cada revisión.'><b>" + d.en_espera + "</b> esperando que Urpito las califique " +
+         "<button class='btn-cancel ban-mini' id='banReeval' onclick='banReevaluar()'>Calificar ahora</button></span>" : "") +
        "<span>Última revisión: <b>" + esc(d.ultima_captura || "todavía ninguna") + "</b></span>" +
        "<span>" + (d.automatica ? "Revisión automática: <b>activa, cada hora</b>" : "<b class='ban-alerta'>Revisión automática apagada</b>") + "</span>" +
        "<button class='btn-cancel' id='banCapturar' onclick='banCapturarAhora()'>&#8635; Revisar las fuentes ahora</button></div>";
@@ -2355,11 +2358,6 @@ function banPintar(){
   else h += "<div class='ban-apagar'><button class='btn-cancel' id='banAuto' onclick='banAutomatica(false)'>Detener la revisión automática</button></div>";
   if(!relevantes.length && !ruido.length) h += "<div class='urp-vacio' style='padding:20px 0;'>No hay capturas pendientes. Todo está revisado.</div>";
   else if(!relevantes.length) h += "<div class='urp-vacio' style='padding:20px 0;'>No hay nada importante por revisar. Solo quedan capturas de relevancia baja, plegadas abajo.</div>";
-  var sinEval = d.pendientes.filter(function(x){ return x.relevancia === "Sin evaluar"; }).length;
-  if(sinEval) h += "<div class='urp-aviso ban-activar'><div><b>" + sinEval + (sinEval===1?" captura que Urpito aún no evaluó":" capturas que Urpito aún no evaluó") + ".</b> " +
-       "Llegaron cuando el servicio de inteligencia artificial estaba saturado y no alcanzó a darles una calificación. " +
-       "Se vuelven a intentar solas en cada revisión, o puede pedirlo ahora.</div>" +
-       "<button class='btn-save' id='banReeval' onclick='banReevaluar()'>&#10024; Pedir a Urpito que las evalúe</button></div>";
   relevantes.forEach(function(x){ h += banTarjeta(x); });
   if(ruido.length){
     h += "<details class='ban-ruido'" + (BAN.verTodo ? " open" : "") + " ontoggle='BAN.verTodo=this.open'><summary>" + (ruido.length===1 ? "Ver la captura de relevancia baja" : "Ver las " + ruido.length + " capturas de relevancia baja") + " (Urpito no las recomienda)</summary>";
@@ -2445,10 +2443,10 @@ function banAutomatica(activar){
 }
 function banReevaluar(){
   var b = document.getElementById("banReeval");
-  if(b){ b.disabled = true; b.textContent = "Urpito está evaluando… (puede tardar un minuto)"; }
+  if(b){ b.disabled = true; b.textContent = "Urpito está calificando… (puede tardar un minuto)"; }
   banJsonp("bandeja_reevaluar=1", function(r){
-    if(!r.ok){ tst(r.error || "No se pudo evaluar ahora; intente más tarde"); if(b){ b.disabled = false; b.innerHTML = "&#10024; Pedir a Urpito que las evalúe"; } return; }
-    tst(r.evaluadas ? "Urpito evaluó " + r.evaluadas + (r.quedan ? "; quedan " + r.quedan + " para el siguiente intento" : "") : "Urpito sigue sin responder; se reintentará en la próxima revisión");
+    if(!r.ok){ tst(r.error || "No se pudo calificar ahora; intente más tarde"); if(b){ b.disabled = false; b.textContent = "Calificar ahora"; } return; }
+    tst(r.evaluadas ? "Urpito calificó " + r.evaluadas + (r.quedan ? "; quedan " + r.quedan + " para el siguiente intento" : "") : "Urpito sigue sin responder; lo reintentaré en la próxima revisión");
     banAbrir();
   }, 330000);
 }
