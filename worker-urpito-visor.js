@@ -35,7 +35,7 @@
 ============================================================================ */
 
 /* --- Sello de versión: cámbialo en cada despliegue ----------------------- */
-const VERSION = 'v1.1 · 2026-11-30 · MPC primero y registro completo de riesgo u oportunidad';
+const VERSION = 'v1.2 · 2026-12-01 · filtro de la bandeja de entrada (/filtrar)';
 
 /* --- Modelo -------------------------------------------------------------- */
 const MODELO_POR_DEFECTO = 'gemini-flash-lite-latest';
@@ -479,6 +479,57 @@ export default {
       return responder({ ok: true, version: VERSION, modelo: usado, analisis: analisis, avisos: avisos }, 200, origen);
     }
 
+    /* --- Filtrar capturas de la bandeja de entrada ------------------------ */
+    // Lo llama Apps Script cada hora con las publicaciones nuevas de las
+    // fuentes vigiladas. Urpito solo dice si son relevantes y por qué.
+    if (ruta === '/filtrar' && peticion.method === 'POST') {
+      let c;
+      try { c = await peticion.json(); }
+      catch (e) { return error('El cuerpo no es JSON válido.', 400, 'JSON', origen); }
+      if (!clave) return error('Falta configurar la clave: no existe el secreto GEMINI_API_KEY.', 500, 'SIN_CLAVE', origen);
+      const items = (Array.isArray(c.items) ? c.items : []).slice(0, 15).map((x, k) => ({
+        n: parseInt(x.n, 10) || k + 1, titulo: txt(x.titulo, 300), fuente: txt(x.fuente, 150),
+        fecha: txt(x.fecha, 30), texto: txt(x.texto, 1500)
+      })).filter(x => x.titulo || x.texto);
+      if (!items.length) return error('No llegaron capturas.', 400, 'SIN_ITEMS', origen);
+      const ctx = c.contexto || {};
+      const lst = (l, max) => (Array.isArray(l) ? l : []).slice(0, max).map(x => '- ' + txt(x, 220)).join('\n');
+      const prompt =
+        'Eres Urpito y haces el primer filtro de la bandeja de entrada del VISOR de la Facultad de Ingeniería ' +
+        'de la Universidad Ricardo Palma (cinco carreras: Civil, Industrial, Electrónica, Informática y Mecatrónica; ' +
+        'sistema de gestión ISO 21001). Para cada publicación capturada automáticamente decide si vale la pena que ' +
+        'el administrador la revise.\n\n' +
+        'Relevancia:\n' +
+        '- "Alta": afecta directamente a la Facultad o a la universidad: normas o decisiones de SUNEDU, MINEDU, ' +
+        'Congreso o SINEACE sobre universidades; acreditación; licenciamiento; movimientos importantes de universidades ' +
+        'competidoras en ingeniería; noticias sobre la URP.\n' +
+        '- "Media": tendencias de educación superior, ingeniería, tecnología o empleabilidad que conviene vigilar.\n' +
+        '- "Baja": tema relacionado pero lejano o repetido.\n' +
+        '- "No relevante": no tiene relación con la Facultad (deportes, farándula, política sin vínculo con educación, etc.).\n' +
+        'Sé exigente: ante la duda entre dos niveles, elige el más bajo.\n\n' +
+        (lst(ctx.fces, 40) ? 'Factores críticos de éxito de la Facultad:\n' + lst(ctx.fces, 40) + '\n\n' : '') +
+        (lst(ctx.amenazas, 40) ? 'Amenazas registradas:\n' + lst(ctx.amenazas, 40) + '\n\n' : '') +
+        (lst(ctx.oportunidades, 40) ? 'Oportunidades registradas:\n' + lst(ctx.oportunidades, 40) + '\n\n' : '') +
+        'PUBLICACIONES:\n' + items.map(x => '[' + x.n + '] ' + x.titulo + ' · Fuente: ' + x.fuente +
+          (x.fecha ? ' · ' + x.fecha : '') + (x.texto ? '\n' + x.texto : '')).join('\n\n') +
+        '\n\nResponde SOLO con JSON: {"resultados":[{"n":número,"relevancia":"Alta"|"Media"|"Baja"|"No relevante",' +
+        '"motivo":"una frase sencilla: por qué importa (o no) a la Facultad",' +
+        '"titulo_sugerido":"título claro y neutral para el VISOR, máximo 15 palabras"}]} con una entrada por publicación.';
+      const { r, modelo: usado } = await llamarConRespaldo(modelo, clave, [{ role: 'user', parts: [{ text: prompt }] }], TIMEOUT_MS);
+      if (!r || r.estado !== 200) {
+        const det = (r && r.datos && r.datos.error && r.datos.error.message) || ('código ' + (r ? r.estado : 0));
+        return error('Urpito no pudo filtrar en este momento: ' + det, 502, 'GEMINI', origen);
+      }
+      const bruto = jsonDelModelo(extraerTexto(r.datos)) || {};
+      const NIV = ['Alta', 'Media', 'Baja', 'No relevante'];
+      const resultados = items.map(x => {
+        const e = (Array.isArray(bruto.resultados) ? bruto.resultados : []).find(y => parseInt(y.n, 10) === x.n) || {};
+        const rel = NIV.find(v => norm(v) === norm(e.relevancia)) || 'Sin evaluar';
+        return { n: x.n, relevancia: rel, motivo: txt(e.motivo, 400), titulo_sugerido: txt(e.titulo_sugerido, 200) };
+      });
+      return responder({ ok: true, version: VERSION, modelo: usado, resultados: resultados }, 200, origen);
+    }
+
     /* --- Diagnóstico ----------------------------------------------------- */
     if (peticion.method === 'GET' && (ruta === '/' || ruta === '/diagnostico')) {
       const enfriados = {};
@@ -495,7 +546,7 @@ export default {
         orden_actual: ordenModelos(modelo),
         modelos_en_pausa: enfriados,
         tiempo_limite_por_intento_s: TIMEOUT_MS / 1000,
-        rutas: { 'POST /analizar': 'analiza una noticia', 'GET /prueba': 'comprueba que Gemini responde' },
+        rutas: { 'POST /analizar': 'analiza una noticia', 'POST /filtrar': 'relevancia de capturas de la bandeja', 'GET /prueba': 'comprueba que Gemini responde' },
         hora_del_servidor: new Date().toISOString(),
         nota: 'Si esta pantalla no cambia después de un Deploy, el despliegue no se aplicó.'
       }, 200, origen);
@@ -514,6 +565,6 @@ export default {
       }, 200, origen);
     }
 
-    return error('Ruta no encontrada. Use POST /analizar o GET /diagnostico.', 404, 'RUTA', origen);
+    return error('Ruta no encontrada. Use POST /analizar, POST /filtrar o GET /diagnostico.', 404, 'RUTA', origen);
   }
 };

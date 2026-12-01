@@ -368,6 +368,40 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .clas-val{flex:1;color:var(--text);}
 .clas-pie{font-size:14px;color:var(--subtle);margin-top:8px;}
 @media(max-width:600px){.clas-eje{min-width:0;width:100%;}.urp-modal{padding:18px;}}
+/* ===== Bandeja de entrada (vigilancia automática) ===== */
+.ban-modal{width:900px;font-size:17px;}
+.ban-btn{border-color:#BBF7D0;color:#0f8f5e;font-weight:600;}
+.ban-cuenta{display:inline-block;min-width:24px;padding:1px 8px;border-radius:12px;background:#DC2626;color:white;font-size:13px;font-weight:700;margin-left:4px;}
+.ban-tabs{display:flex;gap:8px;margin:6px 0 16px;flex-wrap:wrap;}
+.ban-tabs button{padding:10px 18px;border-radius:9px;border:1.5px solid var(--border);background:white;font-size:16px;font-weight:600;color:var(--muted);cursor:pointer;font-family:inherit;}
+.ban-tabs button.activa{background:var(--primary);border-color:var(--primary);color:white;}
+.ban-estado{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;background:var(--surface);border:1px solid var(--border);border-radius:10px;padding:12px 16px;margin-bottom:14px;font-size:16px;}
+.ban-estado .btn-cancel{margin-left:auto;font-size:15px;padding:9px 16px;}
+.ban-alerta{color:#B91C1C;}
+.ban-item{border:1px solid var(--border);border-radius:12px;padding:16px 18px;margin-bottom:14px;background:white;}
+.ban-cab{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-bottom:8px;}
+.ban-r{display:inline-block;font-size:14px;font-weight:700;padding:3px 12px;border-radius:20px;}
+.ban-r-alta{background:#FEE2E2;color:#B91C1C;}
+.ban-r-media{background:#FEF9C3;color:#92400E;}
+.ban-r-baja{background:#E0F2FE;color:#0369A1;}
+.ban-r-no{background:#F1F5F9;color:#64748B;}
+.ban-r-sin{background:#EDE9FE;color:#6D28D9;}
+.ban-meta{font-size:15px;color:var(--muted);}
+.ban-orig{font-size:18px;font-weight:600;color:var(--text);line-height:1.45;margin-bottom:6px;}
+.ban-texto summary,.ban-ayuda summary,.ban-ruido summary{cursor:pointer;color:var(--blue);font-weight:600;font-size:16px;margin:8px 0;}
+.ban-texto div{font-size:16px;line-height:1.55;color:#334155;background:var(--surface);border-radius:8px;padding:10px 14px;max-height:260px;overflow:auto;}
+.ban-ayuda div{font-size:16px;line-height:1.55;background:var(--surface);border-radius:8px;padding:10px 14px;}
+.ban-ayuda{margin-bottom:12px;}
+.ban-ruido{margin-top:6px;border-top:1px dashed var(--border);padding-top:6px;}
+.ban-acc{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;margin-top:12px;}
+.ban-acc a.btn-cancel{text-decoration:none;display:inline-flex;align-items:center;}
+.ban-modal label{font-size:16px;font-weight:600;display:block;margin:10px 0 4px;}
+.ban-modal input,.ban-modal select{width:100%;padding:10px 12px;border-radius:8px;border:1px solid var(--border);font-size:17px;font-family:inherit;box-sizing:border-box;}
+.ban-fuente{border:1px solid var(--border);border-radius:12px;padding:14px 16px;margin-bottom:12px;background:white;}
+.ban-fuente.pausada{background:var(--surface);opacity:.75;}
+.ban-f-nom{font-size:18px;font-weight:700;color:var(--primary);}
+.ban-f-url{word-break:break-all;font-size:13px;margin:2px 0 6px;}
+@media(max-width:600px){.ban-modal{padding:18px;}.ban-estado .btn-cancel{margin-left:0;width:100%;}}
 @media(max-width:900px){
   .portal-inner{padding:20px;}
   .portal-title{font-size:22px;}
@@ -445,6 +479,7 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
   <button class="etiq-mgr-toggle" id="btnEtiqMgr">&#127991; Gestionar etiquetas</button>
   <button class="etiq-mgr-toggle" id="btnUsrMgr">&#128100; Gestionar usuarios</button>
   <button class="etiq-mgr-toggle" id="btnTplMgr">&#9993; Plantillas de correo</button>
+  <button class="etiq-mgr-toggle ban-btn" id="btnBandeja" onclick="banAbrir()" style="display:none;">&#128229; Bandeja de entrada</button>
   <div class="etiq-mgr-panel" id="etiqMgrPanel">
     <div class="etiq-mgr-header">Gestión de etiquetas</div>
     <div class="etiq-mgr-new">
@@ -650,6 +685,9 @@ function pintarSesion(){
   if(btnEtq)btnEtq.style.display=esAdmin()?"":"none";
   if(btnUsr)btnUsr.style.display=esAdmin()?"":"none";
   if(btnTpl)btnTpl.style.display=esAdmin()?"":"none";
+  var btnBan=document.getElementById("btnBandeja");
+  if(btnBan)btnBan.style.display=esAdmin()?"":"none";
+  if(esAdmin()&&!window._banContado){ window._banContado=true; setTimeout(banActualizarContador, 1500); }
   if(!cont)return;
   if(USER){
     var inicial=(USER.nombre||"U").charAt(0).toUpperCase();
@@ -2184,6 +2222,226 @@ function bldClasificacion(n){
   if(!filas) return "";
   return "<div class='clas-franja'><div class='clas-tit'>Clasificación de la noticia</div>"+filas+
     "<div class='clas-pie'>Aprobada"+(c.por?" por "+esc(c.por):"")+(c.fecha?" el "+esc(c.fecha):"")+" a partir del análisis de Urpito.</div></div>";
+}
+
+// ============================================================================
+// VIGILANCIA AUTOMÁTICA · BANDEJA DE ENTRADA (solo administradores)
+// Las fuentes vigiladas (Facebook vía RSS.app, Google Noticias, Google Alerts…)
+// se leen cada hora en Apps Script. Lo nuevo llega aquí con la opinión de
+// Urpito. El administrador decide: publicar como noticia o descartar.
+// ============================================================================
+var BAN = { datos: null, fuentes: null, vista: "pendientes", verTodo: false };
+var BAN_REL = {
+  "Alta": { cls: "ban-r-alta", t: "Relevancia alta" },
+  "Media": { cls: "ban-r-media", t: "Relevancia media" },
+  "Baja": { cls: "ban-r-baja", t: "Relevancia baja" },
+  "No relevante": { cls: "ban-r-no", t: "No relevante" },
+  "Sin evaluar": { cls: "ban-r-sin", t: "Sin evaluar por Urpito" }
+};
+
+function banJsonp(params, ok, limiteMs){
+  var cb = "_ban" + Date.now() + Math.floor(Math.random()*1000), sc = document.createElement("script"), listo = false;
+  var reloj = setTimeout(function(){ if(!listo){ listo = true; try{delete window[cb];}catch(e){} ok({ok:false, error:"El servidor tardó demasiado en responder."}); } }, limiteMs || 60000);
+  window[cb] = function(r){ if(listo) return; listo = true; clearTimeout(reloj); try{delete window[cb];}catch(e){} ok(r || {ok:false}); };
+  sc.onerror = function(){ if(!listo){ listo = true; clearTimeout(reloj); ok({ok:false, error:"No se pudo contactar al servidor."}); } };
+  sc.src = SU + "?" + params + "&callback=" + cb + "&t=" + Date.now();
+  document.head.appendChild(sc);
+}
+function banPost(accion, cuerpo, ok){
+  var b = { accion: accion }; for(var k in cuerpo) b[k] = cuerpo[k];
+  fetch(SU + "?t=" + Date.now(), { method: "POST", headers: {"Content-Type": "text/plain;charset=utf-8"}, body: JSON.stringify(b) })
+    .then(function(r){ return r.text(); })
+    .then(function(t){ var o = null; try{ var m = t.match(/\{[\s\S]*\}/); if(m) o = JSON.parse(m[0]); }catch(e){} ok(o || {ok:false, error:"Respuesta ilegible"}); })
+    .catch(function(){ ok({ok:false, error:"Sin conexión con el servidor"}); });
+}
+
+// Contador en el botón (se consulta al iniciar sesión como administrador)
+function banActualizarContador(){
+  if(!esAdmin()) return;
+  banJsonp("bandeja_listar=1", function(r){
+    if(!r.ok) return;
+    BAN.datos = r;
+    var n = (r.pendientes||[]).filter(function(x){ return x.relevancia !== "No relevante"; }).length;
+    var b = document.getElementById("btnBandeja");
+    if(b) b.innerHTML = "&#128229; Bandeja de entrada" + (n ? " <span class='ban-cuenta'>" + n + "</span>" : "");
+  });
+}
+
+function banAbrir(){
+  if(!esAdmin()){ tst("Solo los administradores pueden ver la bandeja"); return; }
+  var ov = document.getElementById("banOverlay");
+  if(!ov){
+    ov = document.createElement("div"); ov.className = "overlay"; ov.id = "banOverlay";
+    ov.innerHTML = "<div class='modal ban-modal' id='banModal'></div>";
+    document.body.appendChild(ov);
+  }
+  ov.classList.add("open");
+  BAN.vista = "pendientes";
+  banPintarCargando("Cargando la bandeja de entrada…");
+  banJsonp("bandeja_listar=1", function(r){
+    if(!r.ok){ banPintarError(r.error || "No se pudo cargar la bandeja. ¿Se publicó la nueva versión del backend?"); return; }
+    BAN.datos = r; banPintar();
+  });
+}
+function banCerrar(){ var ov = document.getElementById("banOverlay"); if(ov) ov.classList.remove("open"); banActualizarContador(); }
+
+function banCabecera(){
+  return "<div class='modal-title'>&#128229; Bandeja de entrada</div>" +
+    "<div class='ban-tabs'><button class='" + (BAN.vista==="pendientes"?"activa":"") + "' onclick='banVer(\"pendientes\")'>Capturas por revisar</button>" +
+    "<button class='" + (BAN.vista==="fuentes"?"activa":"") + "' onclick='banVer(\"fuentes\")'>Fuentes vigiladas</button></div>";
+}
+function banPintarCargando(msg){
+  document.getElementById("banModal").innerHTML = banCabecera() +
+    "<div class='urp-cargando'><div class='urp-giro'></div><div>" + esc(msg) + "</div></div>" +
+    "<div class='modal-btns'><button class='btn-cancel' onclick='banCerrar()'>Cerrar</button></div>";
+}
+function banPintarError(msg){
+  document.getElementById("banModal").innerHTML = banCabecera() +
+    "<div class='urp-aviso urp-aviso-err'>" + esc(msg) + "</div>" +
+    "<div class='modal-btns'><button class='btn-cancel' onclick='banCerrar()'>Cerrar</button><button class='btn-save' onclick='banAbrir()'>Reintentar</button></div>";
+}
+function banVer(v){
+  BAN.vista = v;
+  if(v === "fuentes"){
+    banPintarCargando("Cargando las fuentes vigiladas…");
+    banJsonp("fuentes_listar=1", function(r){
+      if(!r.ok){ banPintarError(r.error || "No se pudieron cargar las fuentes."); return; }
+      BAN.fuentes = r.fuentes || []; banPintarFuentes();
+    });
+  } else banPintar();
+}
+
+function banPintar(){
+  var d = BAN.datos || {pendientes: []};
+  var relevantes = d.pendientes.filter(function(x){ return x.relevancia !== "No relevante"; });
+  var ruido = d.pendientes.filter(function(x){ return x.relevancia === "No relevante"; });
+  var h = banCabecera();
+  h += "<div class='urp-intro'><b>Urpito:</b> Cada hora reviso las fuentes vigiladas y dejo aquí lo nuevo, ordenado de lo más importante a lo menos. " +
+       "Nada aparece en el VISOR hasta que usted lo publique. Al publicar, la captura se convierte en noticia y se avisa por correo a los usuarios.</div>";
+  h += "<div class='ban-estado'>" +
+       "<span><b>" + relevantes.length + "</b> por revisar</span>" +
+       (ruido.length ? "<span><b>" + ruido.length + "</b> que Urpito considera no relevantes</span>" : "") +
+       "<span>Última revisión: <b>" + esc(d.ultima_captura || "todavía ninguna") + "</b></span>" +
+       "<span>" + (d.automatica ? "Revisión automática: <b>activa, cada hora</b>" : "<b class='ban-alerta'>Revisión automática sin activar</b>") + "</span>" +
+       "<button class='btn-cancel' id='banCapturar' onclick='banCapturarAhora()'>&#8635; Revisar las fuentes ahora</button></div>";
+  if(!d.automatica) h += "<div class='urp-aviso'>La revisión automática se activa una sola vez desde el editor de Apps Script, ejecutando la función <b>instalarCapturaAutomatica</b>. Mientras tanto puede usar «Revisar las fuentes ahora».</div>";
+  if(!relevantes.length && !ruido.length) h += "<div class='urp-vacio' style='padding:20px 0;'>No hay capturas pendientes. Todo está revisado.</div>";
+  relevantes.forEach(function(x){ h += banTarjeta(x); });
+  if(ruido.length){
+    h += "<details class='ban-ruido'" + (BAN.verTodo ? " open" : "") + " ontoggle='BAN.verTodo=this.open'><summary>Ver las " + ruido.length + " capturas que Urpito considera no relevantes</summary>";
+    ruido.forEach(function(x){ h += banTarjeta(x); });
+    h += "<button class='btn-cancel' onclick='banDescartarRuido()'>Descartar todas las no relevantes</button></details>";
+  }
+  h += "<div class='modal-btns'><button class='btn-cancel' onclick='banCerrar()'>Cerrar</button></div>";
+  document.getElementById("banModal").innerHTML = h;
+}
+
+function banTarjeta(x){
+  var r = BAN_REL[x.relevancia] || BAN_REL["Sin evaluar"];
+  var id = esc(x.recordId);
+  var titulo = x.sugerido || x.titulo;
+  return "<div class='ban-item' id='ban-" + id + "'>" +
+    "<div class='ban-cab'><span class='ban-r " + r.cls + "'>" + r.t + "</span>" +
+    "<span class='ban-meta'>" + esc(x.fuente || "") + (x.fecha ? " · " + esc(x.fecha) : "") + "</span></div>" +
+    "<div class='ban-orig'>" + esc(x.titulo) + "</div>" +
+    (x.motivo ? "<div class='urp-porque'><b>Urpito:</b> " + esc(x.motivo) + "</div>" : "") +
+    (x.texto ? "<details class='ban-texto'><summary>Leer el texto capturado</summary><div>" + esc(x.texto).replace(/\n/g, "<br>") + "</div></details>" : "") +
+    "<label for='ban-t-" + id + "'>Título con el que se publicará</label>" +
+    "<input id='ban-t-" + id + "' value='" + esc(titulo) + "'>" +
+    "<div class='ban-acc'>" +
+      (x.enlace ? "<a class='btn-cancel' href='" + esc(x.enlace) + "' target='_blank' rel='noopener'>Ver la publicación original</a>" : "") +
+      "<button class='btn-cancel' onclick='banDescartar(\"" + id + "\")'>Descartar</button>" +
+      "<button class='btn-save' onclick='banPublicar(\"" + id + "\")'>Publicar en el VISOR</button>" +
+    "</div></div>";
+}
+
+function banQuitar(recordId){
+  BAN.datos.pendientes = BAN.datos.pendientes.filter(function(x){ return x.recordId !== recordId; });
+  banPintar();
+}
+function banDescartar(recordId){
+  banPost("bandejaDescartar", { captura: { recordId: recordId, por: USER ? USER.nombre : "" } }, function(o){
+    if(o.ok){ banQuitar(recordId); tst("Captura descartada"); } else tst("No se pudo descartar: " + (o.error || ""));
+  });
+}
+function banDescartarRuido(){
+  var ruido = BAN.datos.pendientes.filter(function(x){ return x.relevancia === "No relevante"; });
+  sfc("¿Descartar las " + ruido.length + " capturas que Urpito considera no relevantes?", function(){
+    var pend = ruido.length;
+    ruido.forEach(function(x){
+      banPost("bandejaDescartar", { captura: { recordId: x.recordId, por: USER ? USER.nombre : "" } }, function(o){
+        if(o.ok) BAN.datos.pendientes = BAN.datos.pendientes.filter(function(y){ return y.recordId !== x.recordId; });
+        if(--pend === 0){ banPintar(); tst("Capturas no relevantes descartadas"); }
+      });
+    });
+  }, "Descartar", true);
+}
+function banPublicar(recordId){
+  var t = (document.getElementById("ban-t-" + recordId).value || "").trim();
+  if(!t){ tst("Escriba el título de la noticia"); return; }
+  sfc("¿Publicar esta captura en el VISOR?\n\nSe creará la noticia «" + t + "» y se avisará por correo a los usuarios.", function(){
+    var caja = document.getElementById("ban-" + recordId);
+    if(caja) caja.style.opacity = ".5";
+    banPost("bandejaPublicar", { captura: { recordId: recordId, titulo: t, por: USER ? USER.nombre : "", email: USER ? USER.email : "" } }, function(o){
+      if(!o.ok){ if(caja) caja.style.opacity = ""; tst("No se pudo publicar: " + (o.error || "")); return; }
+      banQuitar(recordId);
+      tst("Publicada en el VISOR. Puede abrirla y pulsar ✨ para que Urpito la analice.");
+      cargarNormas();
+    });
+  }, "Publicar", false);
+}
+function banCapturarAhora(){
+  var b = document.getElementById("banCapturar");
+  if(b){ b.disabled = true; b.textContent = "Revisando las fuentes… (puede tardar un minuto)"; }
+  banJsonp("capturar_ahora=1", function(r){
+    if(!r.ok){ tst(r.error || "No se pudo revisar las fuentes"); if(b){ b.disabled = false; b.innerHTML = "&#8635; Revisar las fuentes ahora"; } return; }
+    var errores = (r.fuentes||[]).filter(function(f){ return /^Error/.test(f.resultado); }).length;
+    tst((r.nuevas ? r.nuevas + (r.nuevas === 1 ? " captura nueva" : " capturas nuevas") : "Sin novedades") + (errores ? ". " + errores + " fuente(s) con error: revise «Fuentes vigiladas»" : ""));
+    banAbrir();
+  }, 330000);
+}
+
+function banPintarFuentes(){
+  var h = banCabecera();
+  h += "<div class='urp-intro'>Estas son las fuentes que reviso cada hora. Puede pausar una fuente sin borrarla, o agregar una nueva pegando su enlace de RSS.</div>";
+  h += "<details class='ban-ayuda'><summary>¿Cómo obtengo el enlace RSS de una fuente?</summary><div>" +
+       "<p><b>Página de Facebook:</b> entre a <b>rss.app</b>, elija «Create RSS Feed», pegue la dirección de la página (debe ser una página pública, no un perfil personal) y copie el enlace que termina en <b>.xml</b>.</p>" +
+       "<p><b>Google Alerts:</b> en <b>google.com/alerts</b> cree la alerta y en «Mostrar opciones» elija <b>Enviar a: Feed RSS</b>. Luego copie el enlace del ícono RSS.</p>" +
+       "<p><b>Google Noticias:</b> use <b>https://news.google.com/rss/search?q=PALABRAS&hl=es-419&gl=PE&ceid=PE:es-419</b>, reemplazando PALABRAS por lo que quiera vigilar (los espacios con +).</p></div></details>";
+  (BAN.fuentes || []).forEach(function(f){
+    var err = /^Error/.test(f.resultado || "");
+    h += "<div class='ban-fuente" + (f.activa ? "" : " pausada") + "'>" +
+         "<div class='ban-f-nom'>" + esc(f.nombre) + (f.tipo ? " <span class='ban-meta'>· " + esc(f.tipo) + "</span>" : "") + "</div>" +
+         "<div class='ban-meta ban-f-url'>" + esc(f.feed) + "</div>" +
+         "<div class='ban-meta'>" + (f.ultima ? "Última revisión: " + esc(f.ultima) + " · " : "Aún no revisada · ") +
+           "<span class='" + (err ? "ban-alerta" : "") + "'>" + esc(f.resultado || "") + "</span></div>" +
+         "<label class='urp-check'><input type='checkbox'" + (f.activa ? " checked" : "") + " onchange='banActivarFuente(\"" + esc(f.recordId) + "\", this.checked)'> Revisar esta fuente cada hora</label>" +
+         "</div>";
+  });
+  h += "<div class='urp-sec'><div class='urp-sec-t'>Agregar una fuente</div>" +
+       "<div class='urp-fila'><div><label for='ban-nf-nom'>Nombre</label><input id='ban-nf-nom' placeholder='Ej.: Facebook · Federación de Estudiantes'></div>" +
+       "<div><label for='ban-nf-tipo'>Tipo</label><select id='ban-nf-tipo'><option>Facebook</option><option>Google Noticias</option><option>Google Alerts</option><option>Web oficial</option></select></div></div>" +
+       "<label for='ban-nf-feed'>Enlace del feed RSS</label><input id='ban-nf-feed' placeholder='https://rss.app/feeds/....xml'>" +
+       "<div class='ban-acc'><button class='btn-save' onclick='banAgregarFuente()'>Agregar fuente</button></div></div>";
+  h += "<div class='modal-btns'><button class='btn-cancel' onclick='banCerrar()'>Cerrar</button></div>";
+  document.getElementById("banModal").innerHTML = h;
+}
+function banActivarFuente(recordId, activa){
+  banPost("fuenteGuardar", { fuente: { recordId: recordId, activa: activa } }, function(o){
+    tst(o.ok ? (activa ? "Fuente activada" : "Fuente en pausa") : "No se pudo guardar: " + (o.error || ""));
+    if(o.ok) (BAN.fuentes||[]).forEach(function(f){ if(f.recordId === recordId) f.activa = activa; });
+  });
+}
+function banAgregarFuente(){
+  var f = { nombre: document.getElementById("ban-nf-nom").value.trim(), tipo: document.getElementById("ban-nf-tipo").value,
+            feed: document.getElementById("ban-nf-feed").value.trim(), activa: true };
+  if(!f.nombre || !f.feed){ tst("Complete el nombre y el enlace del feed"); return; }
+  if(!/^https?:\/\//i.test(f.feed)){ tst("El enlace debe empezar con https://"); return; }
+  banPost("fuenteGuardar", { fuente: f }, function(o){
+    if(!o.ok){ tst("No se pudo agregar: " + (o.error || "")); return; }
+    tst("Fuente agregada. Se revisará en la próxima vuelta (o pulse «Revisar las fuentes ahora»).");
+    banVer("fuentes");
+  });
 }
 
 // Reenvía por correo la notificación de una noticia ya publicada (solo admin).

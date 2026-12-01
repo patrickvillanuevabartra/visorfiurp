@@ -81,6 +81,19 @@ var FODA = {
   oportunidad: { entity:'cCn3pdNt9odOogW4euW5Xw', prefijo:'O', codigo:'aDgqxdLenpDiKraJy_nSkc', texto:'cIW7FdOLbcQBLOW7pcTsOB', evidencia:'ddNCkVW7XeDPtcQezvWRjt' },
   debilidad:   { entity:'a5W6vwW4ndVOkkWQtdM8kg', prefijo:'D', codigo:'clWPLGWRrfW4pdP8kMbmoT', texto:'cBW5VdPMncGQTNumoVWRCw', evidencia:'cCW5L8WQfkW73cISoVoCkx' }
 };
+// ====== VIGILANCIA AUTOMÁTICA (fuentes RSS → bandeja de entrada) ============
+var ENTITY_FUENTES = 'dcQtddLvrcN4omWRG1WP5c';  // tabla "Fuentes vigiladas VISOR"
+var ENTITY_BANDEJA = 'cvzCoozHndGAWZW47dTdml';  // tabla "Bandeja de entrada VISOR"
+var FFUE = { nombre:'cbWPtcQ0Lpkz3dHSkBcvH6', feed:'acehJdPYfikBDJCmk8W6mi', tipo:'c2W6dcQZDdLOk-WRpcI8oO',
+             activa:'b3umo_WQjcKiohhNldJmo3', ultima:'dcQCoxmY5cTykXW4jzgCkR', resultado:'ckWRO4pSjcpOhcQXinW7jt' };
+var FBAN = { titulo:'dcP8k2WPHcV4BdI1dcLmk2', enlace:'dcGwvEW6jcPOoTFLaiDmkh', fuente:'amkSkRW61gdOksWR43zq5b',
+             fecha:'dcJ8klnCnaczFcHJVcGSkr', texto:'c5W6yJWR9lW492mCo4W6W8', estado:'baW4rtWRndI4oqWRFcJSom',
+             relevancia:'cWW5VdQSndW5NcR1WBgWXp', motivo:'absmoitHvdh4oHw0undSoh', sugerido:'cQd2RdVsHdUykMlCo6Deat',
+             capturada:'ddVLnXW4PcV4kei8ofw8km', revisado:'bYD8o1W65aW7PmW54xCmkn', noticia:'ciW67dNmniWQZcN8oGhmoa' };
+var CAPTURA_MAX_POR_FUENTE = 10;   // publicaciones más recientes que se miran por fuente
+var CAPTURA_DIAS_MAX = 14;         // no se capturan publicaciones más antiguas que esto
+var CAPTURA_LOTE_URPITO = 10;      // capturas que Urpito evalúa por llamada
+
 // Campos de la MPC que se llenan al crear un registro propuesto por Urpito.
 var FMPC_ALTA = {
   evaluador:  'bjpM7cPSjiWRO5WPVdJ8kk',
@@ -304,6 +317,16 @@ function doGet(e) {
   if (params.catalogo_dims) {               // catálogo completo de ejes/dimensiones/subdimensiones
     return jsonp(cb, obtenerCatalogoDimensiones(params.fresco === '1'));
   }
+  // ---- VIGILANCIA AUTOMÁTICA ----
+  if (params.bandeja_listar) {
+    return jsonp(cb, listarBandeja());
+  }
+  if (params.fuentes_listar) {
+    return jsonp(cb, listarFuentes());
+  }
+  if (params.capturar_ahora) {
+    return jsonp(cb, capturarFuentes());
+  }
   if (params.contexto_urpito) {             // contexto que Urpito necesita para analizar
     return jsonp(cb, obtenerContextoUrpito(params.fresco === '1'));
   }
@@ -398,6 +421,15 @@ function doPost(e) {
       return jsonp(cb, withLock(function(){ return guardarClasificacion(data.clasificacion); }));
     }
     // Aprobar (total o parcialmente) el análisis de Urpito sobre una noticia
+    if (data.accion === 'bandejaPublicar') {
+      return jsonp(cb, withLock(function(){ return publicarDesdeBandeja(data.captura); }));
+    }
+    if (data.accion === 'bandejaDescartar') {
+      return jsonp(cb, withLock(function(){ return descartarDeBandeja(data.captura); }));
+    }
+    if (data.accion === 'fuenteGuardar') {
+      return jsonp(cb, withLock(function(){ return guardarFuente(data.fuente); }));
+    }
     if (data.accion === 'aprobarAnalisisUrpito') {
       return jsonp(cb, withLock(function(){ return aprobarAnalisisUrpito(data.aprobacion); }));
     }
@@ -1744,6 +1776,296 @@ function _test_catalogo() {
     var n = 0; e.dimensiones.forEach(function(d){ n += d.subdimensiones.length; });
     Logger.log(e.eje + ': ' + e.dimensiones.length + ' dimensiones, ' + n + ' subdimensiones');
   });
+}
+
+// ====== VIGILANCIA AUTOMÁTICA ===============================================
+// Cada hora (disparador instalado con instalarCapturaAutomatica) se leen los
+// feeds RSS de las fuentes activas. Lo nuevo entra a la Bandeja de entrada como
+// «Pendiente», sin duplicados, y Urpito indica si es relevante para la Facultad.
+// Nada se publica en el VISOR hasta que el administrador lo decide.
+
+function actualizarRegistroQuinta(recId, vals) {
+  var url = QUINTA_BASE + '/apps/' + APP_ID + '/dtypes/' + recId + '.json';
+  var resp = UrlFetchApp.fetch(url, { method:'put', contentType:'application/json',
+    payload: JSON.stringify({ rest_api_key: getApiKey(), values: vals }), muteHttpExceptions:true });
+  var code = resp.getResponseCode();
+  return (code >= 200 && code < 300) ? {ok:true} : {ok:false, error:'HTTP '+code+': '+resp.getContentText()};
+}
+
+// Texto plano a partir de un fragmento de XML/HTML de un feed.
+function textoDeFeed(s) {
+  s = String(s || '');
+  var cd = s.match(/^\s*<!\[CDATA\[([\s\S]*?)\]\]>\s*$/);
+  if (cd) s = cd[1];
+  s = s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
+  // Si el HTML viene escapado (&lt;p&gt;), se desescapa primero.
+  if (/&lt;\/?[a-z]/i.test(s)) s = decodificarEntidades(s);
+  s = s.replace(/<br\s*\/?>/gi, '\n').replace(/<\/(p|div|li)>/gi, '\n').replace(/<[^>]+>/g, ' ');
+  s = decodificarEntidades(s);
+  if (/&(quot|amp|lt|gt|apos|nbsp|#\d+);/.test(s)) s = decodificarEntidades(s);   // doble codificación (Google Alerts)
+  return s.replace(/[ \t ]+/g, ' ').replace(/\s*\n\s*/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+}
+function decodificarEntidades(s) {
+  return String(s)
+    .replace(/&#(\d+);/g, function(m, n){ return String.fromCharCode(parseInt(n, 10)); })
+    .replace(/&#x([0-9a-f]+);/gi, function(m, n){ return String.fromCharCode(parseInt(n, 16)); })
+    .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+}
+function etiquetaFeed(bloque, nombres) {
+  for (var i = 0; i < nombres.length; i++) {
+    var re = new RegExp('<' + nombres[i] + '(\\s[^>]*)?>([\\s\\S]*?)</' + nombres[i] + '>', 'i');
+    var m = bloque.match(re);
+    if (m && m[2].trim()) return m[2];
+  }
+  return '';
+}
+
+// Lee un feed RSS 2.0 o Atom. Devuelve [{titulo, enlace, guid, fecha(Date|null), texto, medio}].
+function leerFeed(xml) {
+  xml = String(xml || '');
+  var items = [];
+  var bloques = xml.match(/<item[\s>][\s\S]*?<\/item>/gi) || xml.match(/<entry[\s>][\s\S]*?<\/entry>/gi) || [];
+  bloques.forEach(function(b){
+    var titulo = textoDeFeed(etiquetaFeed(b, ['title']));
+    var enlace = textoDeFeed(etiquetaFeed(b, ['link']));
+    if (!enlace) {   // Atom: <link href="..."/>
+      var ma = b.match(/<link[^>]*rel=["']alternate["'][^>]*href=["']([^"']+)["']/i) || b.match(/<link[^>]*href=["']([^"']+)["']/i);
+      if (ma) enlace = decodificarEntidades(ma[1]);
+    }
+    var guid = textoDeFeed(etiquetaFeed(b, ['guid', 'id']));
+    var fTxt = textoDeFeed(etiquetaFeed(b, ['pubDate', 'published', 'updated', 'dc:date']));
+    var fecha = fTxt ? new Date(fTxt) : null;
+    if (fecha && isNaN(fecha.getTime())) fecha = null;
+    var texto = textoDeFeed(etiquetaFeed(b, ['content:encoded', 'description', 'summary', 'content']));
+    var medio = textoDeFeed(etiquetaFeed(b, ['source', 'dc:creator', 'author']));
+    // Google Alerts envuelve el enlace real en google.com/url?q=...
+    var real = enlace.match(/^https?:\/\/(www\.)?google\.[a-z.]+\/url\?(?:.*&)?(?:q|url)=([^&]+)/i);
+    if (real) { try { enlace = decodeURIComponent(real[2]); } catch (e) {} }
+    // Google Noticias agrega « - Medio» al final del título y repite título y medio en el texto.
+    if (medio && titulo.slice(-(medio.length + 3)) === ' - ' + medio) titulo = titulo.slice(0, -(medio.length + 3)).trim();
+    if (titulo && texto.replace(/\s+/g, ' ').indexOf(titulo) === 0 && texto.length <= titulo.length + medio.length + 5) texto = '';
+    if (titulo || enlace) items.push({ titulo: titulo, enlace: enlace, guid: guid, fecha: fecha, texto: texto, medio: medio });
+  });
+  return items;
+}
+
+// Clave para no capturar dos veces lo mismo.
+function claveEnlace(url) {
+  var u = String(url || '').trim().toLowerCase();
+  u = u.replace(/^https?:\/\/(www\.|m\.)?/, '').replace(/[?&](oc|utm_[a-z]+|fbclid|ref|rdid)=[^&#]*/g, '')
+       .replace(/[?&]+$/, '').replace(/\/+$/, '').replace(/#.*$/, '');
+  return u;
+}
+
+function listarFuentes() {
+  var lista = leerTablaCompleta(ENTITY_FUENTES).map(function(r){
+    var v = r.values || {};
+    return { recordId: r.id, nombre: limpiarTxt(v[FFUE.nombre]), feed: String(v[FFUE.feed] || '').trim(),
+             tipo: limpiarTxt(v[FFUE.tipo]), activa: !/^(no|false|0)$/i.test(String(v[FFUE.activa] || 'Sí').trim()),
+             ultima: limpiarTxt(v[FFUE.ultima]), resultado: limpiarTxt(v[FFUE.resultado]) };
+  }).filter(function(f){ return f.feed || f.nombre; });
+  return { ok: true, fuentes: lista };
+}
+
+function guardarFuente(f) {
+  if (!f) return {ok:false, error:'faltan datos'};
+  var vals = {};
+  if (f.nombre !== undefined) vals[FFUE.nombre] = String(f.nombre || '').trim();
+  if (f.feed !== undefined) {
+    var feed = String(f.feed || '').trim();
+    if (feed && !/^https?:\/\//i.test(feed)) return {ok:false, error:'El enlace del feed debe empezar con https://'};
+    vals[FFUE.feed] = feed;
+  }
+  if (f.tipo !== undefined) vals[FFUE.tipo] = String(f.tipo || '').trim();
+  if (f.activa !== undefined) vals[FFUE.activa] = f.activa ? 'Sí' : 'No';
+  if (f.recordId) return actualizarRegistroQuinta(f.recordId, vals);
+  if (!vals[FFUE.feed] || !vals[FFUE.nombre]) return {ok:false, error:'Complete el nombre y el enlace del feed'};
+  if (f.activa === undefined) vals[FFUE.activa] = 'Sí';
+  return crearRegistroQuinta(ENTITY_FUENTES, vals);
+}
+
+function leerBandeja() {
+  return leerTablaCompleta(ENTITY_BANDEJA).map(function(r){
+    var v = r.values || {};
+    return { recordId: r.id, titulo: limpiarTxt(v[FBAN.titulo]), enlace: String(v[FBAN.enlace] || '').trim(),
+             fuente: limpiarTxt(v[FBAN.fuente]), fecha: limpiarTxt(v[FBAN.fecha]), texto: String(v[FBAN.texto] || ''),
+             estado: limpiarTxt(v[FBAN.estado]) || 'Pendiente', relevancia: limpiarTxt(v[FBAN.relevancia]) || 'Sin evaluar',
+             motivo: limpiarTxt(v[FBAN.motivo]), sugerido: limpiarTxt(v[FBAN.sugerido]),
+             capturada: limpiarTxt(v[FBAN.capturada]), revisado: limpiarTxt(v[FBAN.revisado]), noticia: limpiarTxt(v[FBAN.noticia]) };
+  });
+}
+
+// Lo pendiente, ordenado: primero lo más relevante y lo más reciente.
+function listarBandeja() {
+  var todo = leerBandeja();
+  var peso = { 'Alta':0, 'Media':1, 'Sin evaluar':2, 'Baja':3, 'No relevante':4 };
+  var pend = todo.filter(function(x){ return x.estado === 'Pendiente'; });
+  pend.sort(function(a, b){
+    var d = (peso[a.relevancia] != null ? peso[a.relevancia] : 2) - (peso[b.relevancia] != null ? peso[b.relevancia] : 2);
+    return d || (fechaOrden(b.fecha) - fechaOrden(a.fecha));
+  });
+  pend.forEach(function(x){ x.texto = x.texto.slice(0, 3000); });
+  var props = PropertiesService.getScriptProperties();
+  return { ok: true, pendientes: pend,
+           publicadas: todo.filter(function(x){ return x.estado === 'Publicada'; }).length,
+           descartadas: todo.filter(function(x){ return x.estado === 'Descartada'; }).length,
+           ultima_captura: props.getProperty('ULTIMA_CAPTURA') || '',
+           automatica: tieneDisparadorCaptura() };
+}
+function fechaOrden(t) {   // "d/M/yyyy HH:mm" -> número ordenable
+  var m = String(t || '').match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2}))?/);
+  if (!m) return 0;
+  return +m[3] * 1e8 + +m[2] * 1e6 + +m[1] * 1e4 + (+m[4] || 0) * 100 + (+m[5] || 0);
+}
+
+// Lee todas las fuentes activas y deja lo nuevo en la bandeja.
+function capturarFuentes() {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(5000)) return {ok:false, error:'Ya hay una captura en curso. Intente en unos minutos.'};
+  try {
+    var ahora = new Date();
+    var hoyTxt = Utilities.formatDate(ahora, 'America/Lima', 'd/M/yyyy HH:mm');
+    var limite = ahora.getTime() - CAPTURA_DIAS_MAX * 86400000;
+    var vistos = {};
+    leerBandeja().forEach(function(x){ vistos[claveEnlace(x.enlace)] = true; });
+    var fuentes = listarFuentes().fuentes.filter(function(f){ return f.activa && f.feed; });
+    var nuevas = [], resumen = [];
+    fuentes.forEach(function(f){
+      var resultado;
+      try {
+        var resp = UrlFetchApp.fetch(f.feed, { muteHttpExceptions: true, followRedirects: true,
+          headers: { 'User-Agent': 'Mozilla/5.0 (VISOR FI-URP)' } });
+        var code = resp.getResponseCode();
+        if (code !== 200) throw new Error('el feed respondió ' + code);
+        var items = leerFeed(resp.getContentText());
+        if (!items.length) throw new Error('el feed no trae publicaciones (¿enlace correcto?)');
+        items.sort(function(a, b){ return (b.fecha ? b.fecha.getTime() : 0) - (a.fecha ? a.fecha.getTime() : 0); });
+        var n = 0;
+        items.slice(0, CAPTURA_MAX_POR_FUENTE).forEach(function(it){
+          var k = claveEnlace(it.enlace || it.guid || it.titulo);
+          if (!k || vistos[k]) return;
+          if (it.fecha && it.fecha.getTime() < limite) return;
+          vistos[k] = true;
+          var titulo = it.titulo || it.texto.slice(0, 120) || '(sin título)';
+          nuevas.push({
+            titulo: titulo.slice(0, 300), enlace: it.enlace || it.guid,
+            fuente: f.nombre + (it.medio && f.nombre.indexOf(it.medio) < 0 ? ' (' + it.medio.slice(0, 60) + ')' : ''),
+            fecha: it.fecha ? Utilities.formatDate(it.fecha, 'America/Lima', 'd/M/yyyy HH:mm') : '',
+            texto: it.texto.slice(0, 6000)
+          });
+          n++;
+        });
+        resultado = n ? n + (n === 1 ? ' captura nueva' : ' capturas nuevas') : 'Sin novedades';
+      } catch (e) {
+        resultado = 'Error: ' + (e.message || e);
+      }
+      resumen.push({ fuente: f.nombre, resultado: resultado });
+      actualizarRegistroQuinta(f.recordId, (function(){ var v = {}; v[FFUE.ultima] = hoyTxt; v[FFUE.resultado] = resultado; return v; })());
+    });
+
+    // Urpito evalúa la relevancia (si falla, quedan «Sin evaluar»)
+    evaluarRelevancia(nuevas);
+
+    var creadas = 0;
+    nuevas.forEach(function(x){
+      var v = {};
+      v[FBAN.titulo] = x.titulo; v[FBAN.enlace] = x.enlace; v[FBAN.fuente] = x.fuente; v[FBAN.fecha] = x.fecha;
+      v[FBAN.texto] = x.texto; v[FBAN.estado] = 'Pendiente'; v[FBAN.relevancia] = x.relevancia || 'Sin evaluar';
+      v[FBAN.motivo] = x.motivo || ''; v[FBAN.sugerido] = x.sugerido || ''; v[FBAN.capturada] = hoyTxt;
+      if (crearRegistroQuinta(ENTITY_BANDEJA, v).ok) creadas++;
+    });
+    PropertiesService.getScriptProperties().setProperty('ULTIMA_CAPTURA', hoyTxt);
+    return { ok: true, nuevas: creadas, fuentes: resumen, fecha: hoyTxt };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+// Pide a Urpito la relevancia de cada captura, por lotes.
+function evaluarRelevancia(lista) {
+  if (!lista.length) return;
+  var ctx = {};
+  try {
+    var c = obtenerContextoUrpito(false);
+    var fces = {};
+    (c.mpc || []).forEach(function(m){ fces[m.fce] = 1; });
+    ctx = { fces: Object.keys(fces),
+            amenazas: (c.amenazas || []).map(function(x){ return x.texto; }),
+            oportunidades: (c.oportunidades || []).map(function(x){ return x.texto; }) };
+  } catch (e) {}
+  for (var i = 0; i < lista.length; i += CAPTURA_LOTE_URPITO) {
+    var lote = lista.slice(i, i + CAPTURA_LOTE_URPITO);
+    try {
+      var resp = UrlFetchApp.fetch(URPITO_URL + '/filtrar', {
+        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+        payload: JSON.stringify({ contexto: ctx, items: lote.map(function(x, k){
+          return { n: k + 1, titulo: x.titulo, fuente: x.fuente, fecha: x.fecha, texto: x.texto.slice(0, 1500) }; }) })
+      });
+      if (resp.getResponseCode() !== 200) continue;
+      var j = JSON.parse(resp.getContentText());
+      (j.resultados || []).forEach(function(r){
+        var x = lote[(parseInt(r.n, 10) || 0) - 1];
+        if (!x) return;
+        x.relevancia = r.relevancia; x.motivo = r.motivo; x.sugerido = r.titulo_sugerido;
+      });
+    } catch (e) {}
+  }
+}
+
+// Convierte una captura en noticia del VISOR (con sus avisos por correo).
+function publicarDesdeBandeja(d) {
+  if (!d || !d.recordId) return {ok:false, error:'falta la captura'};
+  var x = leerBandeja().filter(function(r){ return r.recordId === d.recordId; })[0];
+  if (!x) return {ok:false, error:'la captura ya no está en la bandeja'};
+  if (x.estado !== 'Pendiente') return {ok:false, error:'esta captura ya fue ' + x.estado.toLowerCase()};
+  var m = String(x.fecha).match(/(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}:\d{2}))?/);
+  var hoy = new Date();
+  var parrafos = String(x.texto || '').split(/\n+/).map(function(t){ return t.trim(); }).filter(Boolean)
+    .map(function(t){ return '<p>' + t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;') + '</p>'; }).join('');
+  var norma = {
+    id: 'N' + Date.now(),
+    titulo: String(d.titulo || x.sugerido || x.titulo).trim().slice(0, 300),
+    heroTitle: String(d.titulo || x.sugerido || x.titulo).trim().slice(0, 300),
+    rm: x.fuente, estado: '', riesgo: 'ninguno',
+    fecha: m ? (+m[1]) + '/' + (+m[2]) + '/' + m[3] : Utilities.formatDate(hoy, 'America/Lima', 'd/M/yyyy'),
+    hora: m && m[4] ? m[4] : Utilities.formatDate(hoy, 'America/Lima', 'HH:mm'),
+    url: x.enlace, desc: parrafos || '<p>' + x.titulo + '</p>',
+    etiquetas: ['Vigilancia automática'], disposiciones: [], archivos: [], relacionadas: [],
+    email: d.email || '', autorNombre: d.por || ''
+  };
+  var r = guardarNormaConAvisos(norma);
+  if (!r || !r.ok) return {ok:false, error:(r && r.error) || 'no se pudo crear la noticia'};
+  var v = {}; v[FBAN.estado] = 'Publicada'; v[FBAN.revisado] = String(d.por || ''); v[FBAN.noticia] = norma.id;
+  actualizarRegistroQuinta(x.recordId, v);
+  return {ok:true, noticia: norma.id};
+}
+
+function descartarDeBandeja(d) {
+  if (!d || !d.recordId) return {ok:false, error:'falta la captura'};
+  var v = {}; v[FBAN.estado] = 'Descartada'; v[FBAN.revisado] = String(d.por || '');
+  return actualizarRegistroQuinta(d.recordId, v);
+}
+
+// Ejecutar UNA VEZ desde el editor de Apps Script para que la captura sea automática cada hora.
+function instalarCapturaAutomatica() {
+  ScriptApp.getProjectTriggers().forEach(function(t){
+    if (t.getHandlerFunction() === 'capturarFuentes') ScriptApp.deleteTrigger(t);
+  });
+  ScriptApp.newTrigger('capturarFuentes').timeBased().everyHours(1).create();
+  Logger.log('Listo: la captura automática se ejecutará cada hora.');
+  Logger.log(JSON.stringify(capturarFuentes()));
+}
+function detenerCapturaAutomatica() {
+  ScriptApp.getProjectTriggers().forEach(function(t){
+    if (t.getHandlerFunction() === 'capturarFuentes') ScriptApp.deleteTrigger(t);
+  });
+  Logger.log('La captura automática quedó detenida.');
+}
+function tieneDisparadorCaptura() {
+  try {
+    return ScriptApp.getProjectTriggers().some(function(t){ return t.getHandlerFunction() === 'capturarFuentes'; });
+  } catch (e) { return false; }
 }
 
 // ====== UTILIDADES DE PRUEBA ================================================
