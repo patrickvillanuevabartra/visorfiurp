@@ -1908,7 +1908,28 @@ function leerGobPe(url) {
   if (code !== 200) throw new Error('gob.pe respondió ' + code);
   return leerHtmlGobPe(resp.getContentText(), url);
 }
+// Las «Noticias» de gob.pe usan tarjetas (div.card) en lugar de la lista de normas.
+function leerHtmlGobPeNoticias(html) {
+  var items = [], vistos = {};
+  var partes = String(html || '').split(/<div[^>]*class="card border relative bg-white[^"]*"[^>]*>/i);
+  partes.shift();
+  partes.forEach(function(b){
+    var ma = b.match(/<h3[^>]*>\s*<a[^>]*href="((?:https?:\/\/www\.gob\.pe)?\/institucion\/[^"\/]+\/noticias\/\d+[^"]*)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!ma) return;
+    var enlace = decodificarEntidades(ma[1]);
+    if (enlace.charAt(0) === '/') enlace = 'https://www.gob.pe' + enlace;
+    if (vistos[enlace]) return;
+    vistos[enlace] = 1;
+    var ms = b.match(/<div[^>]*class="[^"]*flex-1 mb-6[^"]*"[^>]*>\s*<div[^>]*>([\s\S]*?)<\/div>/i);
+    var mf = b.match(/<time[^>]*datetime="(\d{4})-(\d{2})-(\d{2})(?:\s+(\d{2}):(\d{2}))?/i);
+    var fecha = mf ? new Date(Number(mf[1]), Number(mf[2]) - 1, Number(mf[3]), Number(mf[4] || 12), Number(mf[5] || 0), 0) : null;
+    items.push({ titulo: textoDeFeed(ma[2]), enlace: enlace, guid: enlace, fecha: fecha,
+                 texto: ms ? textoDeFeed(ms[1]) : '', medio: 'Noticias' });
+  });
+  return items;
+}
 function leerHtmlGobPe(html, url) {
+  if (/\/noticias(\/|\?|$)/.test(url) && !/\/noticias\/\d+/.test(url)) return leerHtmlGobPeNoticias(html);
   var ruta = /informes-publicaciones/.test(url) ? 'informes-publicaciones' : (/\/noticias/.test(url) ? 'noticias' : 'normas-legales');
   var seccion = { 'informes-publicaciones': 'Informes y publicaciones', 'noticias': 'Noticias', 'normas-legales': 'Normas legales' }[ruta];
   var items = [];
@@ -2290,11 +2311,12 @@ function redactarCaptura(x) {
   if (extra && extra.length > texto.replace(/\n\nDocumento:[\s\S]*$/, '').length) texto = extra + (/\n\nDocumento:/.test(texto) ? texto.replace(/^[\s\S]*?(\n\nDocumento:)/, '$1') : '');
   var c = {};
   try { c = obtenerContextoUrpito(false); } catch (e) {}
+  // Procesos del Mapa de Procesos (nivel 1), con su código: «E03.01 Licenciamiento».
   var procesos = [];
-  (c.ejes || []).forEach(function(e){
-    if (!/proceso/i.test(e.campo + ' ' + e.eje)) return;
-    e.dimensiones.forEach(function(dm){ dm.subdimensiones.forEach(function(sd){ procesos.push(dm.dimension + ' › ' + sd); }); if (!dm.subdimensiones.length) procesos.push(dm.dimension); });
-  });
+  try {
+    procesos = leerTablaCompleta(ENTITY_PROC1).map(function(r){ return limpiarTxt((r.values || {})[FPROC1.nombre]); })
+      .filter(Boolean).sort();
+  } catch (e) {}
   // Si es una norma, se busca su PDF oficial para que Urpito extraiga las disposiciones principales.
   var esNorma = esTituloNorma(x.titulo) || /\n\nDocumento:/.test(String(x.texto || '')) ||
                 /gob\.pe\/institucion\/[^\/]+\/normas-legales\//.test(String(x.enlace || ''));
@@ -2316,8 +2338,18 @@ function redactarCaptura(x) {
             respaldo: textoAHtml(texto) || '<p>' + escHtml(x.titulo) + '</p>'};
   }
   return {ok:true, titulo: j.redaccion.titulo || x.sugerido || x.titulo, descripcion: redaccionAHtml(j.redaccion, x),
-          disposiciones: j.redaccion.disposiciones || [], es_norma: esNorma, leyo_pdf: !!j.leyo_pdf,
+          disposiciones: (j.redaccion.disposiciones || []).map(function(dp){ return { t: dp.t, d: disposicionAHtml(dp) }; }), es_norma: esNorma, leyo_pdf: !!j.leyo_pdf,
           texto_completo: texto.length > 400};
+}
+// Cada disposición o punto principal: qué establece y su relación con el SGOE.
+function disposicionAHtml(dp) {
+  var h = '<p>' + escHtml(dp.d) + '</p>';
+  if ((dp.relaciones || []).length) {
+    h += '<p><b>Relación con el SGOE:</b></p><ul>';
+    dp.relaciones.forEach(function(e){ h += '<li><b>' + escHtml(e.tipo ? e.tipo + ' ' : '') + escHtml(e.referencia) + ':</b> ' + escHtml(e.explicacion) + '</li>'; });
+    h += '</ul>';
+  }
+  return h;
 }
 function esTituloNorma(t) {
   return /^(resoluci[oó]n|decreto|ley|directiva|acuerdo|oficio|circular)\b[^:]{0,80}\bn\.?\s*[°º]?\s*\d/i.test(String(t || '').trim());
@@ -2356,7 +2388,7 @@ function redaccionAHtml(r, x) {
   if (r.importancia) h += '<h4>¿Por qué importa a la Facultad de Ingeniería?</h4><p>' + escHtml(r.importancia) + '</p>';
   if ((r.relaciones || []).length) {
     h += '<h4>Relación con el SGOE</h4><ul>';
-    r.relaciones.forEach(function(e){ h += '<li><b>' + escHtml(e.tipo ? e.tipo + ' · ' : '') + escHtml(e.referencia) + ':</b> ' + escHtml(e.explicacion) + '</li>'; });
+    r.relaciones.forEach(function(e){ h += '<li><b>' + escHtml(e.tipo ? e.tipo + ' ' : '') + escHtml(e.referencia) + ':</b> ' + escHtml(e.explicacion) + '</li>'; });
     h += '</ul>';
   }
   if ((r.acciones || []).length) {
@@ -2389,6 +2421,16 @@ function leerTextoOriginal(url) {
   var meta = (html.match(/<meta[^>]+(?:property|name)="(?:og:description|description)"[^>]+content="([^"]*)"/i) ||
               html.match(/<meta[^>]+content="([^"]*)"[^>]+(?:property|name)="(?:og:description|description)"/i) || [])[1] || '';
   if (/gob\.pe\/institucion\/[^\/]+\/(normas-legales|informes-publicaciones)\/\d+/.test(url)) return textoDeFeed(meta);
+  if (/gob\.pe\/institucion\/[^\/]+\/noticias\/\d+/.test(url)) {
+    // Nota de prensa completa, con sus subtítulos (permiten separar jornadas, bloques y acuerdos).
+    var principal = (html.match(/<main[\s\S]*?<\/main>/i) || [html])[0];
+    var trozos = (principal.match(/<(h2|h3|p|li)[^>]*>[\s\S]*?<\/\1>/gi) || []).map(function(t){
+      var esTit = /^<h[23]/i.test(t), x = textoDeFeed(t);
+      return esTit ? (x ? '## ' + x : '') : x;
+    }).filter(function(x){ return x && x.length > 3 && !/^(compartir|imprimir|guardar|leer más)$/i.test(x); });
+    var cuerpoNota = trozos.join('\n').trim();
+    if (cuerpoNota.length > 200) return cuerpoNota.slice(0, 9000);
+  }
   var cuerpo = (html.match(/<article[\s\S]*?<\/article>/i) || [html])[0];
   var parrafos = (cuerpo.match(/<p[^>]*>[\s\S]*?<\/p>/gi) || []).map(function(p){ return textoDeFeed(p); })
     .filter(function(p){ return p.length > 60 && !/cookies|suscr[ií]bete|newsletter|todos los derechos/i.test(p); });

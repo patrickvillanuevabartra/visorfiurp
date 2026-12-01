@@ -396,6 +396,7 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .ban-disp-n{counter-increment:disp;min-width:28px;height:28px;border-radius:50%;background:var(--primary);color:white;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px;}
 .ban-disp-n:before{content:counter(disp);}
 .ban-disp-c{flex:1;display:flex;flex-direction:column;gap:6px;}
+.ban-disp .ban-disp-d{max-height:260px;font-size:16px;padding:10px 12px;}
 .ban-disp textarea{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border);font-size:16px;font-family:inherit;box-sizing:border-box;resize:vertical;}
 .ban-redaccion:focus{outline:2px solid #93C5FD;}
 .ban-redaccion h4{font-size:17px;color:var(--primary);margin:14px 0 4px;}
@@ -2465,7 +2466,7 @@ function banPublicar(recordId){
       "<label>Descripción <span class='ban-meta'>(puede corregir o borrar lo que quiera antes de publicar)</span></label>" +
       "<div class='ban-redaccion' id='ban-pd-" + esc(recordId) + "' contenteditable='true'>" + desc + "</div>" +
       ((o.ok && (o.es_norma || (o.disposiciones||[]).length)) ?
-        "<label>Disposiciones principales <span class='ban-meta'>" + (o.leyo_pdf ? "(Urpito las tomó del PDF oficial de la norma)" : "(no se pudo leer el PDF de la norma: revíselas o agréguelas usted)") + "</span></label>" +
+        "<label>Disposiciones principales <span class='ban-meta'>" + (o.es_norma ? (o.leyo_pdf ? "(Urpito las tomó del PDF oficial de la norma, con su relación con el SGOE)" : "(no se pudo leer el PDF de la norma: revíselas o agréguelas usted)") : "(puntos principales de la publicación, con su relación con el SGOE)") + "</span></label>" +
         "<div class='ban-disps' id='ban-pdi-" + esc(recordId) + "'>" + (o.disposiciones||[]).map(banDispFila).join("") + "</div>" +
         "<button type='button' class='btn-cancel ban-mini' onclick='banAgregarDisp(\"" + esc(recordId) + "\")'>+ Agregar disposición</button>" : "") +
       "<div class='ban-acc'>" +
@@ -2507,7 +2508,7 @@ function banDispFila(x){
   x = x || {};
   return "<div class='ban-disp'><div class='ban-disp-n'></div><div class='ban-disp-c'>" +
     "<input class='ban-disp-t' placeholder='Título (por ejemplo: Artículo 1. Aprobación…)' value='" + esc(x.t || "") + "'>" +
-    "<textarea class='ban-disp-d' rows='3' placeholder='Qué establece'>" + esc(x.d || "") + "</textarea></div>" +
+    "<div class='ban-disp-d ban-redaccion' contenteditable='true' data-placeholder='Qué establece y su relación con el SGOE'>" + textoARico(x.d || "") + "</div></div>" +
     "<button type='button' class='btn-del-disp' title='Quitar' onclick='this.parentNode.remove()'>x</button></div>";
 }
 function banAgregarDisp(recordId){
@@ -2518,7 +2519,8 @@ function banLeerDisps(recordId){
   var c = document.getElementById("ban-pdi-" + recordId);
   if(!c) return [];
   return Array.prototype.map.call(c.querySelectorAll(".ban-disp"), function(f){
-    return { t: f.querySelector(".ban-disp-t").value.trim(), d: f.querySelector(".ban-disp-d").value.trim() };
+    var dd = f.querySelector(".ban-disp-d");
+    return { t: f.querySelector(".ban-disp-t").value.trim(), d: (dd.innerText.trim() ? dd.innerHTML.trim() : "") };
   }).filter(function(x){ return x.t || x.d; });
 }
 function banVolver(recordId){

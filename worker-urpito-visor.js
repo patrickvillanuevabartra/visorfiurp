@@ -35,7 +35,7 @@
 ============================================================================ */
 
 /* --- Sello de versión: cámbialo en cada despliegue ----------------------- */
-const VERSION = 'v1.6 · 2026-12-01 · normas: lee el PDF y extrae las disposiciones principales';
+const VERSION = 'v1.7 · 2026-12-01 · puntos principales relacionados con FCE, FODA y procesos';
 
 /* --- Modelo -------------------------------------------------------------- */
 const MODELO_POR_DEFECTO = 'gemini-flash-lite-latest';
@@ -581,16 +581,23 @@ export default {
         (foda(ctx.debilidades, 60) ? 'DEBILIDADES (FODA):\n' + foda(ctx.debilidades, 60) + '\n\n' : '') +
         (procesos ? 'PROCESOS DEL SGOE:\n' + procesos + '\n\n' : '') +
         'Responde SOLO con JSON:\n' +
-        '{"titulo":"título claro que diga de qué trata, máximo 20 palabras (en normas, el número al final entre paréntesis)",' +
+        '{"titulo":"título claro que diga de qué trata, máximo 20 palabras' + (esNorma ? ' (el número de la norma al final entre paréntesis)' : '; sin números de identificación ni códigos') + '",' +
         '"resumen":["1 a 3 párrafos breves: qué dice o qué dispone la publicación"],' +
         '"importancia":"un párrafo: por qué importa a la Facultad de Ingeniería de la URP",' +
-        '"relaciones":[{"tipo":"Factor crítico de éxito"|"Amenaza"|"Oportunidad"|"Debilidad"|"Proceso","referencia":"código o nombre exacto","explicacion":"una frase"}],' +
+        '"relaciones":[{"tipo":"Factor crítico de éxito"|"Amenaza"|"Oportunidad"|"Debilidad"|"Proceso"|"Competidor","referencia":"SOLO el código (A17, O12, D19) o el código y nombre del proceso (E03.01 Licenciamiento) o el nombre del factor o del competidor; nunca el texto completo","explicacion":"una frase"}],' +
         '"acciones":["0 a 3 acciones concretas que convendría que la Facultad considere"],' +
         '"advertencia":"vacío, o una frase si la información es incompleta (por ejemplo, si solo se conoce el titular)"' +
-        (esNorma ? ',"disposiciones":[{"t":"título breve de la disposición, con su artículo si lo tiene (por ejemplo: Artículo 1. Aprobación de los criterios)","d":"qué establece, en 1 a 3 frases claras"}]' : '') + '}' +
+        ',"disposiciones":[{"t":"' + (esNorma ? 'título breve de la disposición, con su artículo si lo tiene (por ejemplo: Artículo 1. Aprobación de los criterios)' :
+          'título breve del punto (por ejemplo: Día 1 · jueves 26 de noviembre: modelos educativos)') + '","d":"' + (esNorma ? 'qué establece' : 'qué se trató, anunció o acordó') +
+          ', en 1 a 3 frases claras","relaciones":[{"tipo":"…","referencia":"…","explicacion":"…"}]}]}' +
         (esNorma ? '\nEsta publicación es una NORMA. En "disposiciones" pon de 1 a 8 disposiciones principales (artículos, disposiciones complementarias ' +
           'o puntos clave), en el orden de la norma, tomadas SOLO del texto o del PDF. Si no tienes el texto de la norma, deja "disposiciones" vacío. ' +
-          'En "resumen" explica qué dispone la norma y a quién se aplica.' : '');
+          'En "resumen" explica qué dispone la norma y a quién se aplica.'
+        : '\nSi la publicación tiene contenido con partes (jornadas o días de un evento, bloques temáticos, medidas, acuerdos, compromisos o próximos pasos), ' +
+          'pon en "disposiciones" de 2 a 8 puntos principales en el orden en que aparecen, tomados SOLO del texto. Si no tiene partes claras, deja "disposiciones" vacío.') +
+        '\nEn CADA disposición, "relaciones" debe vincular ese punto con los factores críticos de éxito, el FODA (códigos exactos), los procesos del SGOE ' +
+        '(código y nombre exactos de la lista) o los competidores de la Matriz de Perfil Competitivo. Usa de 1 a 4 relaciones reales y justificadas por punto; ' +
+        'no repitas en todas la misma relación si no corresponde.';
       const partes = [{ text: prompt }];
       if (pdf) partes.unshift({ inline_data: { mime_type: 'application/pdf', data: pdf } });
       const { r, modelo: usado } = await llamarConRespaldo(modelo, clave, [{ role: 'user', parts: partes }], Math.max(TIMEOUT_MS, pdf ? 60000 : 0));
@@ -604,21 +611,21 @@ export default {
       // Solo se aceptan códigos FODA que existen de verdad
       const existe = {};
       ['amenazas', 'oportunidades', 'debilidades'].forEach(k => (Array.isArray(ctx[k]) ? ctx[k] : []).forEach(x => { if (x && x.codigo) existe[String(x.codigo).toUpperCase()] = 1; }));
-      const relaciones = (Array.isArray(b.relaciones) ? b.relaciones : []).slice(0, 8).map(x => ({
-        tipo: txt(x && x.tipo, 40), referencia: txt(x && x.referencia, 200), explicacion: txt(x && x.explicacion, 400)
-      })).filter(x => {
-        if (!x.referencia || !x.explicacion) return false;
-        if (/^(amenaza|oportunidad|debilidad)/i.test(x.tipo)) {
-          const cod = (x.referencia.match(/\b[AOD]\s*-?\s*\d+\b/i) || [''])[0].replace(/[\s-]/g, '').toUpperCase();
-          return !!existe[cod];
-        }
-        return true;
-      });
+      // Referencias cortas: solo el código FODA (no su texto completo); se descartan códigos que no existen.
+      const limpiarRel = (lista, max) => (Array.isArray(lista) ? lista : []).slice(0, max).map(x => {
+        const r = { tipo: txt(x && x.tipo, 40), referencia: txt(x && x.referencia, 200), explicacion: txt(x && x.explicacion, 400) };
+        if (/^(amenaza|oportunidad|debilidad)/i.test(r.tipo)) {
+          const cods = (r.referencia.match(/\b[AOD]\s*-?\s*\d+\b/gi) || []).map(c => c.replace(/[\s-]/g, '').toUpperCase()).filter(c => existe[c]);
+          r.referencia = cods.length ? cods.join(', ') : '';
+        } else if (r.referencia.length > 90) r.referencia = r.referencia.split(/[:.]/)[0].slice(0, 90);
+        return r;
+      }).filter(x => x.referencia && x.explicacion);
+      const relaciones = limpiarRel(b.relaciones, 8);
       return responder({ ok: true, version: VERSION, modelo: usado, redaccion: {
         titulo: txt(b.titulo, 250), resumen: arr(b.resumen, 3, 1200), importancia: txt(b.importancia, 1500),
         relaciones: relaciones, acciones: arr(b.acciones, 3, 400), advertencia: txt(b.advertencia, 300),
-        disposiciones: esNorma ? (Array.isArray(b.disposiciones) ? b.disposiciones : []).slice(0, 8)
-          .map(x => ({ t: txt(x && x.t, 200), d: txt(x && x.d, 900) })).filter(x => x.t && x.d) : []
+        disposiciones: (Array.isArray(b.disposiciones) ? b.disposiciones : []).slice(0, 8)
+          .map(x => ({ t: txt(x && x.t, 200), d: txt(x && x.d, 900), relaciones: limpiarRel(x && x.relaciones, 4) })).filter(x => x.t && x.d)
       }, leyo_pdf: !!pdf }, 200, origen);
     }
 
