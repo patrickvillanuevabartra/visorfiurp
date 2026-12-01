@@ -327,6 +327,9 @@ function doGet(e) {
   if (params.capturar_ahora) {
     return jsonp(cb, capturarFuentes());
   }
+  if (params.bandeja_reevaluar) {           // botón «Pedir a Urpito que las evalúe»
+    return jsonp(cb, reevaluarPendientes(30));
+  }
   if (params.captura_activar) {             // botón «Activar la revisión automática» de la bandeja
     return jsonp(cb, cambiarCapturaAutomatica(params.captura_activar !== '0'));
   }
@@ -1980,7 +1983,10 @@ function capturarFuentes() {
     var hoyTxt = Utilities.formatDate(ahora, 'America/Lima', 'd/M/yyyy HH:mm');
     var limite = ahora.getTime() - CAPTURA_DIAS_MAX * 86400000;
     var vistos = {};
-    leerBandeja().forEach(function(x){ vistos[claveEnlace(x.enlace)] = true; });
+    // Se evita repetir por enlace y también por título (la misma norma puede llegar
+    // desde gob.pe y desde Google Noticias con enlaces distintos).
+    var claveTitulo = function(t){ t = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); return t.length >= 20 ? 't:' + t : ''; };
+    leerBandeja().forEach(function(x){ vistos[claveEnlace(x.enlace)] = true; var kt = claveTitulo(x.titulo); if (kt) vistos[kt] = true; });
     var fuentes = listarFuentes().fuentes.filter(function(f){ return f.activa && f.feed; });
     var nuevas = [], resumen = [];
     fuentes.forEach(function(f){
@@ -2006,9 +2012,10 @@ function capturarFuentes() {
         var n = 0;
         items.slice(0, maximo).forEach(function(it){
           var k = claveEnlace(it.enlace || it.guid || it.titulo);
-          if (!k || vistos[k]) return;
+          var kt = claveTitulo(it.titulo);
+          if (!k || vistos[k] || (kt && vistos[kt])) return;
           if (it.fecha && it.fecha.getTime() < limite) return;
-          vistos[k] = true;
+          vistos[k] = true; if (kt) vistos[kt] = true;
           var titulo = it.titulo || it.texto.slice(0, 120) || '(sin título)';
           nuevas.push({
             titulo: titulo.slice(0, 300), enlace: it.enlace || it.guid,
@@ -2042,7 +2049,9 @@ function capturarFuentes() {
       if (crearRegistroQuinta(ENTITY_BANDEJA, v).ok) creadas++;
     });
     PropertiesService.getScriptProperties().setProperty('ULTIMA_CAPTURA', hoyTxt);
-    return { ok: true, nuevas: creadas, fuentes: resumen, fecha: hoyTxt };
+    var re = { evaluadas: 0 };
+    if ((new Date()).getTime() - ahora.getTime() < 180000) { try { re = reevaluarPendientes(20); } catch (e) {} }
+    return { ok: true, nuevas: creadas, reevaluadas: re.evaluadas, fuentes: resumen, fecha: hoyTxt };
   } finally {
     lock.releaseLock();
   }
@@ -2060,23 +2069,52 @@ function evaluarRelevancia(lista) {
             amenazas: (c.amenazas || []).map(function(x){ return x.texto; }),
             oportunidades: (c.oportunidades || []).map(function(x){ return x.texto; }) };
   } catch (e) {}
+  // Gemini gratuito limita las consultas por minuto: se deja una pausa entre lotes
+  // y, si un lote falla, se reintenta una vez tras esperar. Lo que aun así quede
+  // «Sin evaluar» se vuelve a intentar en la siguiente revisión (reevaluarPendientes).
   for (var i = 0; i < lista.length; i += CAPTURA_LOTE_URPITO) {
     var lote = lista.slice(i, i + CAPTURA_LOTE_URPITO);
-    try {
-      var resp = UrlFetchApp.fetch(URPITO_URL + '/filtrar', {
-        method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-        payload: JSON.stringify({ contexto: ctx, items: lote.map(function(x, k){
-          return { n: k + 1, titulo: x.titulo, fuente: x.fuente, fecha: x.fecha, texto: x.texto.slice(0, 1500) }; }) })
-      });
-      if (resp.getResponseCode() !== 200) continue;
-      var j = JSON.parse(resp.getContentText());
-      (j.resultados || []).forEach(function(r){
-        var x = lote[(parseInt(r.n, 10) || 0) - 1];
-        if (!x) return;
-        x.relevancia = r.relevancia; x.motivo = r.motivo; x.sugerido = r.titulo_sugerido;
-      });
-    } catch (e) {}
+    if (i > 0) Utilities.sleep(3000);
+    for (var intento = 0; intento < 2; intento++) {
+      if (intento) Utilities.sleep(8000);
+      try {
+        var resp = UrlFetchApp.fetch(URPITO_URL + '/filtrar', {
+          method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+          payload: JSON.stringify({ contexto: ctx, items: lote.map(function(x, k){
+            return { n: k + 1, titulo: x.titulo, fuente: x.fuente, fecha: x.fecha, texto: String(x.texto || '').slice(0, 1500) }; }) })
+        });
+        if (resp.getResponseCode() !== 200) continue;
+        var j = JSON.parse(resp.getContentText());
+        var algun = false;
+        (j.resultados || []).forEach(function(r){
+          var x = lote[(parseInt(r.n, 10) || 0) - 1];
+          if (!x || !r.relevancia || r.relevancia === 'Sin evaluar') return;
+          x.relevancia = r.relevancia; x.motivo = r.motivo; x.sugerido = r.titulo_sugerido; algun = true;
+        });
+        if (algun) break;
+      } catch (e) {}
+    }
   }
+}
+
+// Vuelve a pedir a Urpito la evaluación de las capturas pendientes que quedaron «Sin evaluar»
+// (por ejemplo, porque Gemini estaba saturado). Se ejecuta al final de cada revisión
+// y desde el botón «Pedir a Urpito que las evalúe» de la bandeja.
+function reevaluarPendientes(maximo) {
+  var pend = leerBandeja().filter(function(x){ return x.estado === 'Pendiente' && x.relevancia === 'Sin evaluar'; })
+                          .slice(0, maximo || 30);
+  if (!pend.length) return { ok: true, evaluadas: 0, quedan: 0 };
+  evaluarRelevancia(pend);
+  var hechas = 0, quedan = 0;
+  pend.forEach(function(x){
+    if (!x.relevancia || x.relevancia === 'Sin evaluar') { quedan++; return; }
+    var v = {};
+    v[FBAN.relevancia] = x.relevancia; v[FBAN.motivo] = x.motivo || ''; v[FBAN.sugerido] = x.sugerido || '';
+    if (x.relevancia === 'No relevante') { v[FBAN.estado] = 'Descartada'; v[FBAN.revisado] = 'Urpito (automático)'; }
+    actualizarRegistroQuinta(x.recordId, v);
+    hechas++;
+  });
+  return { ok: true, evaluadas: hechas, quedan: quedan };
 }
 
 // Convierte una captura en noticia del VISOR (con sus avisos por correo).

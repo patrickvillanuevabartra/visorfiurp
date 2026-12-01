@@ -2243,7 +2243,7 @@ var BAN_REL = {
   "Media": { cls: "ban-r-media", t: "Relevancia media" },
   "Baja": { cls: "ban-r-baja", t: "Relevancia baja" },
   "No relevante": { cls: "ban-r-no", t: "No relevante" },
-  "Sin evaluar": { cls: "ban-r-sin", t: "Sin evaluar por Urpito" }
+  "Sin evaluar": { cls: "ban-r-sin", t: "Urpito aún no la evaluó" }
 };
 
 function banJsonp(params, ok, limiteMs){
@@ -2355,6 +2355,11 @@ function banPintar(){
   else h += "<div class='ban-apagar'><button class='btn-cancel' id='banAuto' onclick='banAutomatica(false)'>Detener la revisión automática</button></div>";
   if(!relevantes.length && !ruido.length) h += "<div class='urp-vacio' style='padding:20px 0;'>No hay capturas pendientes. Todo está revisado.</div>";
   else if(!relevantes.length) h += "<div class='urp-vacio' style='padding:20px 0;'>No hay nada importante por revisar. Solo quedan capturas de relevancia baja, plegadas abajo.</div>";
+  var sinEval = d.pendientes.filter(function(x){ return x.relevancia === "Sin evaluar"; }).length;
+  if(sinEval) h += "<div class='urp-aviso ban-activar'><div><b>" + sinEval + (sinEval===1?" captura que Urpito aún no evaluó":" capturas que Urpito aún no evaluó") + ".</b> " +
+       "Llegaron cuando el servicio de inteligencia artificial estaba saturado y no alcanzó a darles una calificación. " +
+       "Se vuelven a intentar solas en cada revisión, o puede pedirlo ahora.</div>" +
+       "<button class='btn-save' id='banReeval' onclick='banReevaluar()'>&#10024; Pedir a Urpito que las evalúe</button></div>";
   relevantes.forEach(function(x){ h += banTarjeta(x); });
   if(ruido.length){
     h += "<details class='ban-ruido'" + (BAN.verTodo ? " open" : "") + " ontoggle='BAN.verTodo=this.open'><summary>" + (ruido.length===1 ? "Ver la captura de relevancia baja" : "Ver las " + ruido.length + " capturas de relevancia baja") + " (Urpito no las recomienda)</summary>";
@@ -2437,6 +2442,15 @@ function banAutomatica(activar){
   };
   if(activar) hacer();
   else sfc("¿Detener la revisión automática? Las fuentes solo se revisarán cuando usted lo pida.", hacer, "Detener", true);
+}
+function banReevaluar(){
+  var b = document.getElementById("banReeval");
+  if(b){ b.disabled = true; b.textContent = "Urpito está evaluando… (puede tardar un minuto)"; }
+  banJsonp("bandeja_reevaluar=1", function(r){
+    if(!r.ok){ tst(r.error || "No se pudo evaluar ahora; intente más tarde"); if(b){ b.disabled = false; b.innerHTML = "&#10024; Pedir a Urpito que las evalúe"; } return; }
+    tst(r.evaluadas ? "Urpito evaluó " + r.evaluadas + (r.quedan ? "; quedan " + r.quedan + " para el siguiente intento" : "") : "Urpito sigue sin responder; se reintentará en la próxima revisión");
+    banAbrir();
+  }, 330000);
 }
 function banCapturarAhora(){
   var b = document.getElementById("banCapturar");
