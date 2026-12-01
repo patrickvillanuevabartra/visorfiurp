@@ -2164,7 +2164,7 @@ function publicarDesdeBandeja(d) {
     fecha: m ? (+m[1]) + '/' + (+m[2]) + '/' + m[3] : Utilities.formatDate(hoy, 'America/Lima', 'd/M/yyyy'),
     hora: m && m[4] ? m[4] : Utilities.formatDate(hoy, 'America/Lima', 'HH:mm'),
     url: x.enlace, desc: limpiarHtmlDescripcion(d.descripcion) || parrafos || '<p>' + x.titulo + '</p>',
-    etiquetas: ['Vigilancia automática'], disposiciones: [], archivos: [], relacionadas: [],
+    etiquetas: ['Vigilancia automática'], disposiciones: limpiarDisposiciones(d.disposiciones), archivos: [], relacionadas: [],
     email: d.email || '', autorNombre: d.por || ''
   };
   var r = guardarNormaConAvisos(norma);
@@ -2213,10 +2213,16 @@ function redactarCaptura(x) {
     if (!/proceso/i.test(e.campo + ' ' + e.eje)) return;
     e.dimensiones.forEach(function(dm){ dm.subdimensiones.forEach(function(sd){ procesos.push(dm.dimension + ' › ' + sd); }); if (!dm.subdimensiones.length) procesos.push(dm.dimension); });
   });
+  // Si es una norma, se busca su PDF oficial para que Urpito extraiga las disposiciones principales.
+  var esNorma = esTituloNorma(x.titulo) || /\n\nDocumento:/.test(String(x.texto || '')) ||
+                /gob\.pe\/institucion\/[^\/]+\/normas-legales\//.test(String(x.enlace || ''));
+  var pdf = '';
+  if (esNorma) { try { pdf = pdfDeNorma(x.enlace, x.texto); } catch (e) {} }
   var resp = UrlFetchApp.fetch(URPITO_URL + '/redactar', {
     method: 'post', contentType: 'application/json', muteHttpExceptions: true,
     payload: JSON.stringify({
-      captura: { titulo: x.titulo, fuente: x.fuente, fecha: x.fecha, enlace: x.enlace, texto: texto.slice(0, 9000) },
+      captura: { titulo: x.titulo, fuente: x.fuente, fecha: x.fecha, enlace: x.enlace, texto: texto.slice(0, 9000),
+                 es_norma: esNorma, pdf: pdf },
       contexto: { mpc: c.mpc || [], amenazas: c.amenazas || [], oportunidades: c.oportunidades || [],
                   debilidades: c.debilidades || [], procesos: procesos.slice(0, 80) }
     })
@@ -2228,7 +2234,34 @@ function redactarCaptura(x) {
             respaldo: textoAHtml(texto) || '<p>' + escHtml(x.titulo) + '</p>'};
   }
   return {ok:true, titulo: j.redaccion.titulo || x.sugerido || x.titulo, descripcion: redaccionAHtml(j.redaccion, x),
+          disposiciones: j.redaccion.disposiciones || [], es_norma: esNorma, leyo_pdf: !!j.leyo_pdf,
           texto_completo: texto.length > 400};
+}
+function esTituloNorma(t) {
+  return /^(resoluci[oó]n|decreto|ley|directiva|acuerdo|oficio|circular)\b[^:]{0,80}\bn\.?\s*[°º]?\s*\d/i.test(String(t || '').trim());
+}
+// Devuelve el PDF oficial de una norma en base64 (o '' si no se encuentra).
+// Lo busca en el texto capturado («Documento: …»), en el enlace (si ya es un PDF)
+// o en la página de la norma en gob.pe (botón «Descargar»).
+function pdfDeNorma(enlace, texto) {
+  var url = (String(texto || '').match(/Documento:\s*(https?:\/\/\S+?\.pdf)/i) || [])[1] || '';
+  if (!url && /\.pdf(\?|$)/i.test(String(enlace || ''))) url = enlace;
+  if (!url && /gob\.pe\/institucion\//.test(String(enlace || ''))) {
+    var html = UrlFetchApp.fetch(enlace, { muteHttpExceptions: true, followRedirects: true,
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36' } }).getContentText();
+    url = (html.match(/https:\/\/cdn\.www\.gob\.pe\/uploads\/document\/file\/[^"'\s]+?\.pdf/i) || [])[0] || '';
+  }
+  if (!url) return '';
+  var r = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true });
+  if (r.getResponseCode() !== 200) return '';
+  var bytes = r.getBlob().getBytes();
+  if (!bytes.length || bytes.length > 12 * 1024 * 1024) return '';   // PDFs muy grandes no se envían
+  return Utilities.base64Encode(bytes);
+}
+function limpiarDisposiciones(l) {
+  return (Array.isArray(l) ? l : []).slice(0, 15).map(function(x){
+    return { t: String((x && x.t) || '').trim().slice(0, 300), d: String((x && x.d) || '').trim().slice(0, 3000) };
+  }).filter(function(x){ return x.t || x.d; });
 }
 function escHtml(t) { return String(t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
 function textoAHtml(t) {

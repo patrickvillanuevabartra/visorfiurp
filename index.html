@@ -387,6 +387,12 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .ibt-urp-redactar{align-self:flex-start;padding:10px 16px;border-radius:9px;border:1.5px solid #BBF7D0;background:#F0FDF4;color:#0f8f5e;font-weight:700;font-size:16px;cursor:pointer;font-family:inherit;}
 .ibt-urp-redactar:disabled{opacity:.6;cursor:wait;}
 .ban-redaccion{border:1.5px solid var(--border);border-radius:10px;padding:14px 18px;font-size:17px;line-height:1.6;color:#1e293b;background:white;max-height:480px;overflow:auto;}
+.ban-disps{counter-reset:disp;display:flex;flex-direction:column;gap:8px;margin-bottom:8px;}
+.ban-disp{display:flex;gap:10px;align-items:flex-start;border:1px solid var(--border);border-radius:10px;padding:10px 12px;background:#F8FAFC;}
+.ban-disp-n{counter-increment:disp;min-width:28px;height:28px;border-radius:50%;background:var(--primary);color:white;font-weight:700;display:flex;align-items:center;justify-content:center;font-size:15px;}
+.ban-disp-n:before{content:counter(disp);}
+.ban-disp-c{flex:1;display:flex;flex-direction:column;gap:6px;}
+.ban-disp textarea{width:100%;padding:8px 10px;border-radius:8px;border:1px solid var(--border);font-size:16px;font-family:inherit;box-sizing:border-box;resize:vertical;}
 .ban-redaccion:focus{outline:2px solid #93C5FD;}
 .ban-redaccion h4{font-size:17px;color:var(--primary);margin:14px 0 4px;}
 .ban-redaccion ul{margin:4px 0 8px 22px;padding:0;}
@@ -602,7 +608,7 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
     <div class="fg"><label>Descripción <span class="req">*</span></label><div id="f-desc-rte"></div>
       <div class="urp-redactar" id="f-urp-redactar" style="display:none;">
         <button type="button" class="ibt-urp-redactar" onclick="urpRedactarFormulario()">&#10024; Pedir a Urpito que redacte la descripción</button>
-        <span class="hint">Urpito lee la fuente original y la relaciona con los factores críticos de éxito, el FODA y los procesos del SGOE. Reemplaza el texto actual; luego puede corregirlo.</span>
+        <span class="hint">Urpito lee la fuente original y la relaciona con los factores críticos de éxito, el FODA y los procesos del SGOE. Si es una norma, lee su PDF oficial y llena también las «Disposiciones principales». Reemplaza el texto actual; luego puede corregirlo.</span>
         <div id="f-urp-titulo"></div>
       </div>
     </div>
@@ -2453,6 +2459,10 @@ function banPublicar(recordId){
       "<input id='ban-pt-" + esc(recordId) + "' value='" + esc(titulo) + "'>" +
       "<label>Descripción <span class='ban-meta'>(puede corregir o borrar lo que quiera antes de publicar)</span></label>" +
       "<div class='ban-redaccion' id='ban-pd-" + esc(recordId) + "' contenteditable='true'>" + desc + "</div>" +
+      ((o.ok && (o.es_norma || (o.disposiciones||[]).length)) ?
+        "<label>Disposiciones principales <span class='ban-meta'>" + (o.leyo_pdf ? "(Urpito las tomó del PDF oficial de la norma)" : "(no se pudo leer el PDF de la norma: revíselas o agréguelas usted)") + "</span></label>" +
+        "<div class='ban-disps' id='ban-pdi-" + esc(recordId) + "'>" + (o.disposiciones||[]).map(banDispFila).join("") + "</div>" +
+        "<button type='button' class='btn-cancel ban-mini' onclick='banAgregarDisp(\"" + esc(recordId) + "\")'>+ Agregar disposición</button>" : "") +
       "<div class='ban-acc'>" +
         "<button class='btn-cancel' onclick='banVolver(\"" + esc(recordId) + "\")'>Volver</button>" +
         "<button class='btn-save' onclick='banConfirmarPublicar(\"" + esc(recordId) + "\")'>Publicar en el VISOR</button>" +
@@ -2471,6 +2481,10 @@ function urpRedactarFormulario(){
       if(btn){ btn.disabled=false; btn.innerHTML="&#10024; Pedir a Urpito que redacte la descripción"; }
       if(!o.ok){ tst("Urpito no pudo redactar: "+(o.error||"intente de nuevo")); return; }
       RTE_DESC.innerHTML=limpiarHtmlRico(o.descripcion);
+      if((o.disposiciones||[]).length){
+        document.getElementById("disps-list").innerHTML="";
+        o.disposiciones.forEach(function(x){ addDV(x.t,x.d); });
+      }
       var tu=document.getElementById("f-urp-titulo");
       if(tu&&o.titulo&&o.titulo!==tit){
         tu.innerHTML="<div class='urp-aviso' style='margin-top:8px;'>Título que sugiere Urpito: <b>"+esc(o.titulo)+"</b> "+
@@ -2480,8 +2494,27 @@ function urpRedactarFormulario(){
       tst("Listo: revise la descripción y guarde los cambios");
     });
   };
-  if(texto.length>40) sfc("Urpito reemplazará la descripción actual por una nueva redacción. ¿Continuar?",hacer,"Redactar",false);
+  var hayDisps=document.getElementById("disps-list").children.length>0;
+  if(texto.length>40||hayDisps) sfc("Urpito reemplazará la descripción actual por una nueva redacción"+(hayDisps?" y, si es una norma, también las disposiciones principales":"")+". ¿Continuar?",hacer,"Redactar",false);
   else hacer();
+}
+function banDispFila(x){
+  x = x || {};
+  return "<div class='ban-disp'><div class='ban-disp-n'></div><div class='ban-disp-c'>" +
+    "<input class='ban-disp-t' placeholder='Título (por ejemplo: Artículo 1. Aprobación…)' value='" + esc(x.t || "") + "'>" +
+    "<textarea class='ban-disp-d' rows='3' placeholder='Qué establece'>" + esc(x.d || "") + "</textarea></div>" +
+    "<button type='button' class='btn-del-disp' title='Quitar' onclick='this.parentNode.remove()'>x</button></div>";
+}
+function banAgregarDisp(recordId){
+  var c = document.getElementById("ban-pdi-" + recordId);
+  if(c) c.insertAdjacentHTML("beforeend", banDispFila({}));
+}
+function banLeerDisps(recordId){
+  var c = document.getElementById("ban-pdi-" + recordId);
+  if(!c) return [];
+  return Array.prototype.map.call(c.querySelectorAll(".ban-disp"), function(f){
+    return { t: f.querySelector(".ban-disp-t").value.trim(), d: f.querySelector(".ban-disp-d").value.trim() };
+  }).filter(function(x){ return x.t || x.d; });
 }
 function banVolver(recordId){
   var caja = document.getElementById("ban-" + recordId);
@@ -2494,7 +2527,7 @@ function banConfirmarPublicar(recordId){
   sfc("¿Publicar esta noticia en el VISOR?\n\n«" + t + "»\n\nSe avisará por correo a los usuarios.", function(){
     var caja = document.getElementById("ban-" + recordId);
     if(caja) caja.style.opacity = ".5";
-    banPost("bandejaPublicar", { captura: { recordId: recordId, titulo: t, descripcion: d, por: USER ? USER.nombre : "", email: USER ? USER.email : "" } }, function(o){
+    banPost("bandejaPublicar", { captura: { recordId: recordId, titulo: t, descripcion: d, disposiciones: banLeerDisps(recordId), por: USER ? USER.nombre : "", email: USER ? USER.email : "" } }, function(o){
       if(!o.ok){ if(caja) caja.style.opacity = ""; tst("No se pudo publicar: " + (o.error || "")); return; }
       banQuitar(recordId);
       tst("Publicada en el VISOR. Puede abrirla y pulsar ✨ para que Urpito la analice.");

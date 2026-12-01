@@ -35,7 +35,7 @@
 ============================================================================ */
 
 /* --- Sello de versión: cámbialo en cada despliegue ----------------------- */
-const VERSION = 'v1.5 · 2026-12-01 · redacción de noticias cruzada con el SGOE (/redactar)';
+const VERSION = 'v1.6 · 2026-12-01 · normas: lee el PDF y extrae las disposiciones principales';
 
 /* --- Modelo -------------------------------------------------------------- */
 const MODELO_POR_DEFECTO = 'gemini-flash-lite-latest';
@@ -557,7 +557,10 @@ export default {
       const fces = lst(ctx.mpc, 40, m => m && m.fce ? '- ' + txt(m.fce, 160) + (m.kpi ? ' (indicador: ' + txt(m.kpi, 120) + ')' : '') + (m.competidor ? ' · competidor de referencia: ' + txt(m.competidor, 80) : '') : '');
       const foda = (l, max) => lst(l, max, x => x && x.codigo ? '- ' + x.codigo + ': ' + txt(x.texto, 220) : '');
       const procesos = lst(ctx.procesos, 60, x => x ? '- ' + txt(x, 140) : '');
-      const soloTitular = texto.length < 120;
+      // Si es una norma y llegó su PDF, Urpito lo lee completo para extraer las disposiciones principales.
+      const pdf = (typeof it.pdf === 'string' && it.pdf.length > 100 && it.pdf.length < 20000000) ? it.pdf : '';
+      const esNorma = !!it.es_norma || !!pdf;
+      const soloTitular = texto.length < 120 && !pdf;
       const prompt =
         'Eres Urpito, analista estratégico del Sistema de Gestión de Organizaciones Educativas (SGOE, ISO 21001) de la ' +
         'Facultad de Ingeniería de la Universidad Ricardo Palma (URP, Lima; carreras de Ingeniería Civil, Industrial, ' +
@@ -568,7 +571,8 @@ export default {
         '"Amenaza A18", "Oportunidad O22", "Debilidad D5") y los factores críticos de éxito por su nombre. Usa SOLO ' +
         'relaciones reales y justificadas; si algo no se relaciona, no lo menciones. No inventes datos de la publicación: ' +
         'usa solo lo que está en su texto.' +
-        (soloTitular ? ' IMPORTANTE: de esta publicación solo se conoce el titular; dilo claramente y no supongas su contenido.' : '') + '\n\n' +
+        (soloTitular ? ' IMPORTANTE: de esta publicación solo se conoce el titular; dilo claramente y no supongas su contenido.' : '') +
+        (pdf ? ' Se adjunta el PDF oficial de la norma: léelo completo y úsalo como fuente principal.' : '') + '\n\n' +
         'PUBLICACIÓN\nTítulo: ' + titulo + '\nFuente: ' + txt(it.fuente, 200) + (it.fecha ? '\nFecha: ' + txt(it.fecha, 40) : '') +
         (it.enlace ? '\nEnlace: ' + txt(it.enlace, 400) : '') + '\nTexto:\n' + (texto || '(sin texto, solo el titular)') + '\n\n' +
         (fces ? 'FACTORES CRÍTICOS DE ÉXITO (Matriz de Perfil Competitivo):\n' + fces + '\n\n' : '') +
@@ -582,8 +586,14 @@ export default {
         '"importancia":"un párrafo: por qué importa a la Facultad de Ingeniería de la URP",' +
         '"relaciones":[{"tipo":"Factor crítico de éxito"|"Amenaza"|"Oportunidad"|"Debilidad"|"Proceso","referencia":"código o nombre exacto","explicacion":"una frase"}],' +
         '"acciones":["0 a 3 acciones concretas que convendría que la Facultad considere"],' +
-        '"advertencia":"vacío, o una frase si la información es incompleta (por ejemplo, si solo se conoce el titular)"}';
-      const { r, modelo: usado } = await llamarConRespaldo(modelo, clave, [{ role: 'user', parts: [{ text: prompt }] }], TIMEOUT_MS);
+        '"advertencia":"vacío, o una frase si la información es incompleta (por ejemplo, si solo se conoce el titular)"' +
+        (esNorma ? ',"disposiciones":[{"t":"título breve de la disposición, con su artículo si lo tiene (por ejemplo: Artículo 1. Aprobación de los criterios)","d":"qué establece, en 1 a 3 frases claras"}]' : '') + '}' +
+        (esNorma ? '\nEsta publicación es una NORMA. En "disposiciones" pon de 1 a 8 disposiciones principales (artículos, disposiciones complementarias ' +
+          'o puntos clave), en el orden de la norma, tomadas SOLO del texto o del PDF. Si no tienes el texto de la norma, deja "disposiciones" vacío. ' +
+          'En "resumen" explica qué dispone la norma y a quién se aplica.' : '');
+      const partes = [{ text: prompt }];
+      if (pdf) partes.unshift({ inline_data: { mime_type: 'application/pdf', data: pdf } });
+      const { r, modelo: usado } = await llamarConRespaldo(modelo, clave, [{ role: 'user', parts: partes }], Math.max(TIMEOUT_MS, pdf ? 60000 : 0));
       if (!r || r.estado !== 200) {
         const det = (r && r.datos && r.datos.error && r.datos.error.message) || ('código ' + (r ? r.estado : 0));
         return error('Urpito no pudo redactar en este momento: ' + det, 502, 'GEMINI', origen);
@@ -606,8 +616,10 @@ export default {
       });
       return responder({ ok: true, version: VERSION, modelo: usado, redaccion: {
         titulo: txt(b.titulo, 250), resumen: arr(b.resumen, 3, 1200), importancia: txt(b.importancia, 1500),
-        relaciones: relaciones, acciones: arr(b.acciones, 3, 400), advertencia: txt(b.advertencia, 300)
-      } }, 200, origen);
+        relaciones: relaciones, acciones: arr(b.acciones, 3, 400), advertencia: txt(b.advertencia, 300),
+        disposiciones: esNorma ? (Array.isArray(b.disposiciones) ? b.disposiciones : []).slice(0, 8)
+          .map(x => ({ t: txt(x && x.t, 200), d: txt(x && x.d, 900) })).filter(x => x.t && x.d) : []
+      }, leyo_pdf: !!pdf }, 200, origen);
     }
 
     /* --- Diagnóstico ----------------------------------------------------- */
