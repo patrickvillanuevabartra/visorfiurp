@@ -1861,6 +1861,55 @@ function claveEnlace(url) {
   return u;
 }
 
+// ---- gob.pe: secciones «Normas y documentos» (no tienen RSS; se lee la página) ----
+// Todas las entidades en gob.pe tienen la misma estructura:
+//   /institucion/ENTIDAD/normas-y-documentos  → portada que agrupa las dos listas:
+//   /institucion/ENTIDAD/normas-legales         (resoluciones, decretos, directivas…)
+//   /institucion/ENTIDAD/informes-publicaciones (informes, documentos de gestión…)
+// Cada publicación es un <li class="hover:bg-gray-70 …"> con el título enlazado, el sumilla
+// en <div id="p-filter-item-…"> y la fecha en <time datetime="AAAA-MM-DD …">.
+function esGobPe(url) {
+  return /^https?:\/\/(www\.)?gob\.pe\/institucion\/[^\/?#]+\/(normas-y-documentos|normas-legales|informes-publicaciones)/i.test(String(url || ''));
+}
+function seccionesGobPe(url) {
+  var m = String(url).match(/^https?:\/\/(?:www\.)?gob\.pe\/institucion\/([^\/?#]+)\/([a-z-]+)/i);
+  var base = 'https://www.gob.pe/institucion/' + m[1] + '/';
+  if (/^normas-y-documentos$/i.test(m[2])) return [base + 'normas-legales', base + 'informes-publicaciones'];
+  return [base + m[2].toLowerCase()];
+}
+function leerGobPe(url) {
+  var resp = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true,
+    headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+               'Accept': 'text/html', 'Accept-Language': 'es-PE,es;q=0.9' } });
+  var code = resp.getResponseCode();
+  if (code !== 200) throw new Error('gob.pe respondió ' + code);
+  return leerHtmlGobPe(resp.getContentText(), url);
+}
+function leerHtmlGobPe(html, url) {
+  var seccion = /informes-publicaciones/.test(url) ? 'Informes y publicaciones' : 'Normas legales';
+  var ruta = /informes-publicaciones/.test(url) ? 'informes-publicaciones' : 'normas-legales';
+  var items = [];
+  var partes = String(html || '').split(/<li[^>]*class="[^"]*hover:bg-gray-70[^"]*"[^>]*>/i);
+  partes.shift();
+  partes.forEach(function(b){
+    b = b.split(/<\/li>/i)[0];
+    var ma = b.match(new RegExp('<a[^>]*href="((?:https?://www\\.gob\\.pe)?/institucion/[^"/]+/' + ruta + '/\\d+[^"]*)"[^>]*>([\\s\\S]*?)</a>', 'i'));
+    if (!ma) return;
+    var enlace = decodificarEntidades(ma[1]);
+    if (enlace.charAt(0) === '/') enlace = 'https://www.gob.pe' + enlace;
+    var titulo = textoDeFeed(ma[2]);
+    var mt = b.match(/<div[^>]*id="p-filter-item-[^"]*"[^>]*>([\s\S]*?)<\/div>/i);
+    var sumilla = mt ? textoDeFeed(mt[1]) : '';
+    var mf = b.match(/<time[^>]*datetime="(\d{4})-(\d{2})-(\d{2})/i);
+    var fecha = mf ? new Date(Number(mf[1]), Number(mf[2]) - 1, Number(mf[3]), 12, 0, 0) : null;
+    var md = b.match(/<a[^>]*href="([^"]+)"[^>]*class="[^"]*download|<a[^>]*class="[^"]*download[^"]*"[^>]*href="([^"]+)"/i);
+    var doc = md ? decodificarEntidades(md[1] || md[2]) : '';
+    var texto = sumilla + (doc ? '\n\nDocumento: ' + doc : '');
+    items.push({ titulo: titulo, enlace: enlace, guid: enlace, fecha: fecha, texto: texto, medio: seccion });
+  });
+  return items;
+}
+
 function listarFuentes() {
   var lista = leerTablaCompleta(ENTITY_FUENTES).map(function(r){
     var v = r.values || {};
@@ -1937,15 +1986,25 @@ function capturarFuentes() {
     fuentes.forEach(function(f){
       var resultado;
       try {
-        var resp = UrlFetchApp.fetch(f.feed, { muteHttpExceptions: true, followRedirects: true,
-          headers: { 'User-Agent': 'Mozilla/5.0 (VISOR FI-URP)' } });
-        var code = resp.getResponseCode();
-        if (code !== 200) throw new Error('el feed respondió ' + code);
-        var items = leerFeed(resp.getContentText());
-        if (!items.length) throw new Error('el feed no trae publicaciones (¿enlace correcto?)');
-        items.sort(function(a, b){ return (b.fecha ? b.fecha.getTime() : 0) - (a.fecha ? a.fecha.getTime() : 0); });
+        var items, maximo = CAPTURA_MAX_POR_FUENTE;
+        if (esGobPe(f.feed)) {
+          var secciones = seccionesGobPe(f.feed);
+          items = [];
+          secciones.forEach(function(sec){ items = items.concat(leerGobPe(sec).slice(0, CAPTURA_MAX_POR_FUENTE)); });
+          maximo = CAPTURA_MAX_POR_FUENTE * secciones.length;
+          if (!items.length) throw new Error('la página de gob.pe no trae publicaciones (¿enlace correcto?)');
+        } else {
+          var resp = UrlFetchApp.fetch(f.feed, { muteHttpExceptions: true, followRedirects: true,
+            headers: { 'User-Agent': 'Mozilla/5.0 (VISOR FI-URP)' } });
+          var code = resp.getResponseCode();
+          if (code !== 200) throw new Error('el feed respondió ' + code);
+          items = leerFeed(resp.getContentText());
+          if (!items.length) throw new Error('el feed no trae publicaciones (¿enlace correcto?)');
+        }
+        items.forEach(function(it, i){ it._i = i; });
+        items.sort(function(a, b){ return ((b.fecha ? b.fecha.getTime() : 0) - (a.fecha ? a.fecha.getTime() : 0)) || (a._i - b._i); });
         var n = 0;
-        items.slice(0, CAPTURA_MAX_POR_FUENTE).forEach(function(it){
+        items.slice(0, maximo).forEach(function(it){
           var k = claveEnlace(it.enlace || it.guid || it.titulo);
           if (!k || vistos[k]) return;
           if (it.fecha && it.fecha.getTime() < limite) return;
