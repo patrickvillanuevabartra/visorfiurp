@@ -35,7 +35,7 @@
 ============================================================================ */
 
 /* --- Sello de versión: cámbialo en cada despliegue ----------------------- */
-const VERSION = 'v1.2 · 2026-12-01 · filtro de la bandeja de entrada (/filtrar)';
+const VERSION = 'v1.3 · 2026-12-01 · filtro más exigente para normas de gob.pe';
 
 /* --- Modelo -------------------------------------------------------------- */
 const MODELO_POR_DEFECTO = 'gemini-flash-lite-latest';
@@ -506,6 +506,12 @@ export default {
         '- "Media": tendencias de educación superior, ingeniería, tecnología o empleabilidad que conviene vigilar.\n' +
         '- "Baja": tema relacionado pero lejano o repetido.\n' +
         '- "No relevante": no tiene relación con la Facultad (deportes, farándula, política sin vínculo con educación, etc.).\n' +
+        'Normas y documentos de entidades del Estado (gob.pe): la mayoría son actos administrativos internos de esa entidad ' +
+        'y son "No relevante": autorizaciones de viaje, designaciones, encargos y renuncias de funcionarios, delegación de ' +
+        'facultades, sanciones o recursos de apelación de personas o empresas, contrataciones, convocatorias CAS, dietas, ' +
+        'modificaciones presupuestales o del cuadro de necesidades, casos de un instituto, colegio, embarcación o empresa ' +
+        'específica. Solo sube de nivel una norma de alcance general que cambie reglas para universidades, carreras de ' +
+        'ingeniería, investigación, calidad educativa, acreditación, becas o el sector productivo en que trabajan los egresados.\n' +
         'Sé exigente: ante la duda entre dos niveles, elige el más bajo.\n\n' +
         (lst(ctx.fces, 40) ? 'Factores críticos de éxito de la Facultad:\n' + lst(ctx.fces, 40) + '\n\n' : '') +
         (lst(ctx.amenazas, 40) ? 'Amenazas registradas:\n' + lst(ctx.amenazas, 40) + '\n\n' : '') +

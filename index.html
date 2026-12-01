@@ -2273,6 +2273,7 @@ function banActualizarContador(){
 }
 // Capturas ya vistas por este administrador (se guardan en este navegador).
 // Rojo = capturas nuevas que todavía no ha visto. Gris = ya las vio, pero siguen sin publicar ni descartar.
+function banPocoRelevante(x){ return x.relevancia === "Baja" || x.relevancia === "No relevante"; }
 function banVistas(){ try{ return JSON.parse(localStorage.getItem("visor_ban_vistas")||"{}"); }catch(e){ return {}; } }
 function banMarcarVistas(){
   var v = banVistas();
@@ -2281,7 +2282,7 @@ function banMarcarVistas(){
 }
 function banPintarBoton(){
   var b = document.getElementById("btnBandeja"); if(!b) return;
-  var pend = ((BAN.datos||{}).pendientes||[]).filter(function(x){ return x.relevancia !== "No relevante"; });
+  var pend = ((BAN.datos||{}).pendientes||[]).filter(function(x){ return !banPocoRelevante(x); });
   var v = banVistas();
   var nuevas = pend.filter(function(x){ return !v[x.recordId]; }).length;
   var h = "&#128229; Bandeja de entrada";
@@ -2336,15 +2337,15 @@ function banVer(v){
 
 function banPintar(){
   var d = BAN.datos || {pendientes: []};
-  var relevantes = d.pendientes.filter(function(x){ return x.relevancia !== "No relevante"; });
-  var ruido = d.pendientes.filter(function(x){ return x.relevancia === "No relevante"; });
+  var relevantes = d.pendientes.filter(function(x){ return !banPocoRelevante(x); });
+  var ruido = d.pendientes.filter(banPocoRelevante);
   var h = banCabecera();
-  h += "<div class='urp-intro'><b>Urpito:</b> Cada hora reviso las fuentes vigiladas y dejo aquí lo nuevo, ordenado de lo más importante a lo menos. " +
+  h += "<div class='urp-intro'><b>Urpito:</b> Cada hora reviso las fuentes vigiladas y dejo aquí solo lo que puede importar a la Facultad, de lo más importante a lo menos. Lo que no tiene relación lo descarto yo mismo, y lo de relevancia baja queda plegado al final. " +
        "Nada aparece en el VISOR hasta que usted lo publique. Al publicar, la captura se convierte en noticia y se avisa por correo a los usuarios.<br>" +
        "<span style='font-size:15px;'>En el botón de la bandeja, el número <b style='color:#DC2626;'>rojo</b> son capturas nuevas que aún no ha visto; el número <b>gris</b> son las que ya vio y siguen esperando que las publique o descarte.</span></div>";
   h += "<div class='ban-estado'>" +
        "<span><b>" + relevantes.length + "</b> por revisar</span>" +
-       (ruido.length ? "<span><b>" + ruido.length + "</b> que Urpito considera no relevantes</span>" : "") +
+       (ruido.length ? "<span><b>" + ruido.length + "</b> poco relevantes</span>" : "") +
        "<span>Última revisión: <b>" + esc(d.ultima_captura || "todavía ninguna") + "</b></span>" +
        "<span>" + (d.automatica ? "Revisión automática: <b>activa, cada hora</b>" : "<b class='ban-alerta'>Revisión automática apagada</b>") + "</span>" +
        "<button class='btn-cancel' id='banCapturar' onclick='banCapturarAhora()'>&#8635; Revisar las fuentes ahora</button></div>";
@@ -2353,11 +2354,12 @@ function banPintar(){
        "<button class='btn-save' id='banAuto' onclick='banAutomatica(true)'>&#9654; Activar la revisión automática</button></div>";
   else h += "<div class='ban-apagar'><button class='btn-cancel' id='banAuto' onclick='banAutomatica(false)'>Detener la revisión automática</button></div>";
   if(!relevantes.length && !ruido.length) h += "<div class='urp-vacio' style='padding:20px 0;'>No hay capturas pendientes. Todo está revisado.</div>";
+  else if(!relevantes.length) h += "<div class='urp-vacio' style='padding:20px 0;'>No hay nada importante por revisar. Solo quedan capturas de relevancia baja, plegadas abajo.</div>";
   relevantes.forEach(function(x){ h += banTarjeta(x); });
   if(ruido.length){
-    h += "<details class='ban-ruido'" + (BAN.verTodo ? " open" : "") + " ontoggle='BAN.verTodo=this.open'><summary>" + (ruido.length===1 ? "Ver la captura que Urpito considera no relevante" : "Ver las " + ruido.length + " capturas que Urpito considera no relevantes") + "</summary>";
+    h += "<details class='ban-ruido'" + (BAN.verTodo ? " open" : "") + " ontoggle='BAN.verTodo=this.open'><summary>" + (ruido.length===1 ? "Ver la captura de relevancia baja" : "Ver las " + ruido.length + " capturas de relevancia baja") + " (Urpito no las recomienda)</summary>";
     ruido.forEach(function(x){ h += banTarjeta(x); });
-    h += "<button class='btn-cancel' onclick='banDescartarRuido()'>Descartar todas las no relevantes</button></details>";
+    h += "<button class='btn-cancel' onclick='banDescartarRuido()'>Descartar todas las de relevancia baja</button></details>";
   }
   h += "<div class='modal-btns'><button class='btn-cancel' onclick='banCerrar()'>Cerrar</button></div>";
   document.getElementById("banModal").innerHTML = h;
@@ -2392,8 +2394,8 @@ function banDescartar(recordId){
   });
 }
 function banDescartarRuido(){
-  var ruido = BAN.datos.pendientes.filter(function(x){ return x.relevancia === "No relevante"; });
-  sfc("¿Descartar las " + ruido.length + " capturas que Urpito considera no relevantes?", function(){
+  var ruido = BAN.datos.pendientes.filter(banPocoRelevante);
+  sfc("¿Descartar las " + ruido.length + " capturas de relevancia baja?", function(){
     var pend = ruido.length;
     ruido.forEach(function(x){
       banPost("bandejaDescartar", { captura: { recordId: x.recordId, por: USER ? USER.nombre : "" } }, function(o){

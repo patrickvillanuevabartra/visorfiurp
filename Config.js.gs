@@ -2033,7 +2033,11 @@ function capturarFuentes() {
     nuevas.forEach(function(x){
       var v = {};
       v[FBAN.titulo] = x.titulo; v[FBAN.enlace] = x.enlace; v[FBAN.fuente] = x.fuente; v[FBAN.fecha] = x.fecha;
-      v[FBAN.texto] = x.texto; v[FBAN.estado] = 'Pendiente'; v[FBAN.relevancia] = x.relevancia || 'Sin evaluar';
+      v[FBAN.texto] = x.texto; v[FBAN.relevancia] = x.relevancia || 'Sin evaluar';
+      // Lo que Urpito considera «No relevante» se guarda ya descartado: no llega a la bandeja,
+      // pero queda registrado para no volver a capturarlo y para poder revisarlo en QuintaDB.
+      if (x.relevancia === 'No relevante') { v[FBAN.estado] = 'Descartada'; v[FBAN.revisado] = 'Urpito (automático)'; }
+      else v[FBAN.estado] = 'Pendiente';
       v[FBAN.motivo] = x.motivo || ''; v[FBAN.sugerido] = x.sugerido || ''; v[FBAN.capturada] = hoyTxt;
       if (crearRegistroQuinta(ENTITY_BANDEJA, v).ok) creadas++;
     });
