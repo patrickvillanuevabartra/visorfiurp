@@ -430,6 +430,12 @@ function doPost(e) {
     if (data.accion === 'bandejaPublicar') {
       return jsonp(cb, withLock(function(){ return publicarDesdeBandeja(data.captura); }));
     }
+    if (data.accion === 'bandejaRedactar') {   // Urpito redacta la noticia antes de publicarla (sin bloqueo: tarda)
+      return jsonp(cb, redactarDesdeBandeja(data.captura));
+    }
+    if (data.accion === 'redactarNoticia') {
+      return jsonp(cb, redactarNoticia(data.noticia));
+    }
     if (data.accion === 'bandejaDescartar') {
       return jsonp(cb, withLock(function(){ return descartarDeBandeja(data.captura); }));
     }
@@ -1816,6 +1822,13 @@ function decodificarEntidades(s) {
     .replace(/&#(\d+);/g, function(m, n){ return String.fromCharCode(parseInt(n, 10)); })
     .replace(/&#x([0-9a-f]+);/gi, function(m, n){ return String.fromCharCode(parseInt(n, 16)); })
     .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/&(ldquo|rdquo|lsquo|rsquo|laquo|raquo|hellip|ndash|mdash|ordm|ordf|deg|iexcl|iquest|[aeiouAEIOU]acute|[nN]tilde|[uU]uml);/g, function(m, n){
+      var t = { ldquo:'“', rdquo:'”', lsquo:'‘', rsquo:'’', laquo:'«', raquo:'»', hellip:'…', ndash:'–', mdash:'—', ordm:'º', ordf:'ª',
+                deg:'°', iexcl:'¡', iquest:'¿', ntilde:'ñ', Ntilde:'Ñ', uuml:'ü', Uuml:'Ü' }[n];
+      if (t) return t;
+      var base = { a:'á', e:'é', i:'í', o:'ó', u:'ú', A:'Á', E:'É', I:'Í', O:'Ó', U:'Ú' }[n.charAt(0)];
+      return base || m;
+    })
     .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
 }
 function etiquetaFeed(bloque, nombres) {
@@ -2150,7 +2163,7 @@ function publicarDesdeBandeja(d) {
     rm: x.fuente, estado: '', riesgo: 'ninguno',
     fecha: m ? (+m[1]) + '/' + (+m[2]) + '/' + m[3] : Utilities.formatDate(hoy, 'America/Lima', 'd/M/yyyy'),
     hora: m && m[4] ? m[4] : Utilities.formatDate(hoy, 'America/Lima', 'HH:mm'),
-    url: x.enlace, desc: parrafos || '<p>' + x.titulo + '</p>',
+    url: x.enlace, desc: limpiarHtmlDescripcion(d.descripcion) || parrafos || '<p>' + x.titulo + '</p>',
     etiquetas: ['Vigilancia automática'], disposiciones: [], archivos: [], relacionadas: [],
     email: d.email || '', autorNombre: d.por || ''
   };
@@ -2159,6 +2172,114 @@ function publicarDesdeBandeja(d) {
   var v = {}; v[FBAN.estado] = 'Publicada'; v[FBAN.revisado] = String(d.por || ''); v[FBAN.noticia] = norma.id;
   actualizarRegistroQuinta(x.recordId, v);
   return {ok:true, noticia: norma.id};
+}
+
+// Deja solo etiquetas de formato seguras en la descripción redactada (sin scripts ni estilos).
+function limpiarHtmlDescripcion(h) {
+  h = String(h || '').trim();
+  if (!h) return '';
+  h = h.replace(/<(script|style|iframe|object|embed)[\s\S]*?<\/\1>/gi, '')
+       .replace(/<(\/?)(p|b|strong|i|em|u|ul|ol|li|br|h3|h4|blockquote)(\s[^>]*)?>/gi, '<$1$2>')
+       .replace(/<a\s[^>]*href="(https?:\/\/[^"]+)"[^>]*>/gi, '<a href="$1" target="_blank" rel="noopener">')
+       .replace(/<(?!\/?(p|b|strong|i|em|u|ul|ol|li|br|h3|h4|blockquote|a)\b)[^>]*>/gi, '');
+  return h.slice(0, 20000);
+}
+
+// ---- Redacción de la noticia por Urpito, cruzando con el SGOE ----
+// 1) Junta todo el texto que se pueda leer de la publicación original.
+// 2) Envía a Urpito la captura con el contexto del SGOE (FCE de la MPC, FODA, procesos).
+// 3) Devuelve la descripción en HTML para que el administrador la revise antes de publicar.
+function redactarDesdeBandeja(d) {
+  if (!d || !d.recordId) return {ok:false, error:'falta la captura'};
+  var x = leerBandeja().filter(function(r){ return r.recordId === d.recordId; })[0];
+  if (!x) return {ok:false, error:'la captura ya no está en la bandeja'};
+  return redactarCaptura(x);
+}
+// También sirve para una noticia ya publicada (botón «Pedir a Urpito que redacte» del formulario).
+function redactarNoticia(n) {
+  if (!n || !(n.titulo || n.texto)) return {ok:false, error:'faltan el título o el texto de la noticia'};
+  return redactarCaptura({ titulo: String(n.titulo || ''), fuente: String(n.fuente || ''), fecha: String(n.fecha || ''),
+                           enlace: String(n.enlace || ''), texto: String(n.texto || ''), sugerido: '' });
+}
+function redactarCaptura(x) {
+  var texto = String(x.texto || '');
+  var extra = '';
+  try { extra = leerTextoOriginal(x.enlace); } catch (e) {}
+  if (extra && extra.length > texto.replace(/\n\nDocumento:[\s\S]*$/, '').length) texto = extra + (/\n\nDocumento:/.test(texto) ? texto.replace(/^[\s\S]*?(\n\nDocumento:)/, '$1') : '');
+  var c = {};
+  try { c = obtenerContextoUrpito(false); } catch (e) {}
+  var procesos = [];
+  (c.ejes || []).forEach(function(e){
+    if (!/proceso/i.test(e.campo + ' ' + e.eje)) return;
+    e.dimensiones.forEach(function(dm){ dm.subdimensiones.forEach(function(sd){ procesos.push(dm.dimension + ' › ' + sd); }); if (!dm.subdimensiones.length) procesos.push(dm.dimension); });
+  });
+  var resp = UrlFetchApp.fetch(URPITO_URL + '/redactar', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+    payload: JSON.stringify({
+      captura: { titulo: x.titulo, fuente: x.fuente, fecha: x.fecha, enlace: x.enlace, texto: texto.slice(0, 9000) },
+      contexto: { mpc: c.mpc || [], amenazas: c.amenazas || [], oportunidades: c.oportunidades || [],
+                  debilidades: c.debilidades || [], procesos: procesos.slice(0, 80) }
+    })
+  });
+  var j = null;
+  try { j = JSON.parse(resp.getContentText()); } catch (e) {}
+  if (resp.getResponseCode() !== 200 || !j || !j.ok) {
+    return {ok:false, error: (j && j.error) || ('Urpito no respondió (código ' + resp.getResponseCode() + ')'),
+            respaldo: textoAHtml(texto) || '<p>' + escHtml(x.titulo) + '</p>'};
+  }
+  return {ok:true, titulo: j.redaccion.titulo || x.sugerido || x.titulo, descripcion: redaccionAHtml(j.redaccion, x),
+          texto_completo: texto.length > 400};
+}
+function escHtml(t) { return String(t || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function textoAHtml(t) {
+  return String(t || '').split(/\n+/).map(function(p){ return p.trim(); }).filter(Boolean)
+    .map(function(p){ return '<p>' + escHtml(p) + '</p>'; }).join('');
+}
+function redaccionAHtml(r, x) {
+  var h = '';
+  (r.resumen || []).forEach(function(p){ h += '<p>' + escHtml(p) + '</p>'; });
+  if (r.importancia) h += '<h4>¿Por qué importa a la Facultad de Ingeniería?</h4><p>' + escHtml(r.importancia) + '</p>';
+  if ((r.relaciones || []).length) {
+    h += '<h4>Relación con el SGOE</h4><ul>';
+    r.relaciones.forEach(function(e){ h += '<li><b>' + escHtml(e.tipo ? e.tipo + ' · ' : '') + escHtml(e.referencia) + ':</b> ' + escHtml(e.explicacion) + '</li>'; });
+    h += '</ul>';
+  }
+  if ((r.acciones || []).length) {
+    h += '<h4>Qué conviene considerar</h4><ul>';
+    r.acciones.forEach(function(a){ h += '<li>' + escHtml(a) + '</li>'; });
+    h += '</ul>';
+  }
+  if (r.advertencia) h += '<p><i>Nota: ' + escHtml(r.advertencia) + '</i></p>';
+  var doc = String(x.texto || '').match(/\n\nDocumento:\s*(https?:\/\/\S+)/);
+  if (doc) h += '<p><b>Documento oficial:</b> <a href="' + escHtml(doc[1]) + '" target="_blank" rel="noopener">descargar el PDF</a></p>';
+  h += '<p><i>Redactado por Urpito a partir de la publicación original y del SGOE de la Facultad; revisado por el administrador.</i></p>';
+  return h;
+}
+
+// Intenta leer el texto completo de la publicación original:
+// - gob.pe: la página de la norma trae la sumilla completa (la lista la corta con «...»).
+// - Google Noticias: el enlace es un envoltorio; se intenta llegar al artículo real.
+// - Otras páginas: descripción y párrafos del artículo.
+function leerTextoOriginal(url) {
+  url = String(url || '');
+  if (!/^https?:\/\//.test(url)) return '';
+  var cab = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36',
+              'Accept-Language': 'es-PE,es;q=0.9' };
+  var html = UrlFetchApp.fetch(url, { muteHttpExceptions: true, followRedirects: true, headers: cab }).getContentText();
+  if (/news\.google\.com/.test(url)) {
+    var real = (html.match(/data-n-au="(https?:\/\/[^"]+)"/) || html.match(/<a[^>]+href="(https?:\/\/(?!news\.google|www\.google|accounts\.google|support\.google|policies\.google)[^"]+)"/) || [])[1];
+    if (!real) return '';
+    html = UrlFetchApp.fetch(decodificarEntidades(real), { muteHttpExceptions: true, followRedirects: true, headers: cab }).getContentText();
+  }
+  // La descripción de la página (en gob.pe es la sumilla completa de la norma).
+  var meta = (html.match(/<meta[^>]+(?:property|name)="(?:og:description|description)"[^>]+content="([^"]*)"/i) ||
+              html.match(/<meta[^>]+content="([^"]*)"[^>]+(?:property|name)="(?:og:description|description)"/i) || [])[1] || '';
+  if (/gob\.pe\/institucion\/[^\/]+\/(normas-legales|informes-publicaciones)\/\d+/.test(url)) return textoDeFeed(meta);
+  var cuerpo = (html.match(/<article[\s\S]*?<\/article>/i) || [html])[0];
+  var parrafos = (cuerpo.match(/<p[^>]*>[\s\S]*?<\/p>/gi) || []).map(function(p){ return textoDeFeed(p); })
+    .filter(function(p){ return p.length > 60 && !/cookies|suscr[ií]bete|newsletter|todos los derechos/i.test(p); });
+  var t = (decodificarEntidades(meta) + '\n' + parrafos.join('\n')).trim();
+  return t.slice(0, 9000);
 }
 
 function descartarDeBandeja(d) {

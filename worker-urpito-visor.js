@@ -35,7 +35,7 @@
 ============================================================================ */
 
 /* --- Sello de versión: cámbialo en cada despliegue ----------------------- */
-const VERSION = 'v1.4 · 2026-12-01 · títulos que dicen de qué trata la norma';
+const VERSION = 'v1.5 · 2026-12-01 · redacción de noticias cruzada con el SGOE (/redactar)';
 
 /* --- Modelo -------------------------------------------------------------- */
 const MODELO_POR_DEFECTO = 'gemini-flash-lite-latest';
@@ -540,6 +540,76 @@ export default {
       return responder({ ok: true, version: VERSION, modelo: usado, resultados: resultados }, 200, origen);
     }
 
+    /* --- Redactar la noticia que se publicará desde la bandeja ----------- */
+    // Apps Script envía la captura (con todo el texto que logró leer) y el
+    // contexto del SGOE (FCE de la MPC, FODA, ejes y procesos). Urpito redacta
+    // la descripción: qué dice, por qué importa a la Facultad y qué conviene hacer.
+    if (ruta === '/redactar' && peticion.method === 'POST') {
+      let c;
+      try { c = await peticion.json(); }
+      catch (e) { return error('El cuerpo no es JSON válido.', 400, 'JSON', origen); }
+      if (!clave) return error('Falta configurar la clave: no existe el secreto GEMINI_API_KEY.', 500, 'SIN_CLAVE', origen);
+      const it = c.captura || {};
+      const titulo = txt(it.titulo, 300), texto = txt(it.texto, 9000);
+      if (!titulo && !texto) return error('No llegó la captura.', 400, 'SIN_CAPTURA', origen);
+      const ctx = c.contexto || {};
+      const lst = (l, max, f) => (Array.isArray(l) ? l : []).slice(0, max).map(f).filter(Boolean).join('\n');
+      const fces = lst(ctx.mpc, 40, m => m && m.fce ? '- ' + txt(m.fce, 160) + (m.kpi ? ' (indicador: ' + txt(m.kpi, 120) + ')' : '') + (m.competidor ? ' · competidor de referencia: ' + txt(m.competidor, 80) : '') : '');
+      const foda = (l, max) => lst(l, max, x => x && x.codigo ? '- ' + x.codigo + ': ' + txt(x.texto, 220) : '');
+      const procesos = lst(ctx.procesos, 60, x => x ? '- ' + txt(x, 140) : '');
+      const soloTitular = texto.length < 120;
+      const prompt =
+        'Eres Urpito, analista estratégico del Sistema de Gestión de Organizaciones Educativas (SGOE, ISO 21001) de la ' +
+        'Facultad de Ingeniería de la Universidad Ricardo Palma (URP, Lima; carreras de Ingeniería Civil, Industrial, ' +
+        'Electrónica, Informática y Mecatrónica). Vas a redactar la descripción de una noticia o norma que se publicará ' +
+        'en el VISOR, el portal de vigilancia del entorno de la Facultad. La leerán directivos y docentes, muchos de ellos ' +
+        'adultos mayores: escribe en español claro, frases cortas, sin jerga.\n\n' +
+        'Cruza la publicación con la información del SGOE que te doy abajo. Cita los códigos exactos (por ejemplo ' +
+        '"Amenaza A18", "Oportunidad O22", "Debilidad D5") y los factores críticos de éxito por su nombre. Usa SOLO ' +
+        'relaciones reales y justificadas; si algo no se relaciona, no lo menciones. No inventes datos de la publicación: ' +
+        'usa solo lo que está en su texto.' +
+        (soloTitular ? ' IMPORTANTE: de esta publicación solo se conoce el titular; dilo claramente y no supongas su contenido.' : '') + '\n\n' +
+        'PUBLICACIÓN\nTítulo: ' + titulo + '\nFuente: ' + txt(it.fuente, 200) + (it.fecha ? '\nFecha: ' + txt(it.fecha, 40) : '') +
+        (it.enlace ? '\nEnlace: ' + txt(it.enlace, 400) : '') + '\nTexto:\n' + (texto || '(sin texto, solo el titular)') + '\n\n' +
+        (fces ? 'FACTORES CRÍTICOS DE ÉXITO (Matriz de Perfil Competitivo):\n' + fces + '\n\n' : '') +
+        (foda(ctx.amenazas, 80) ? 'AMENAZAS (FODA):\n' + foda(ctx.amenazas, 80) + '\n\n' : '') +
+        (foda(ctx.oportunidades, 80) ? 'OPORTUNIDADES (FODA):\n' + foda(ctx.oportunidades, 80) + '\n\n' : '') +
+        (foda(ctx.debilidades, 60) ? 'DEBILIDADES (FODA):\n' + foda(ctx.debilidades, 60) + '\n\n' : '') +
+        (procesos ? 'PROCESOS DEL SGOE:\n' + procesos + '\n\n' : '') +
+        'Responde SOLO con JSON:\n' +
+        '{"titulo":"título claro que diga de qué trata, máximo 20 palabras (en normas, el número al final entre paréntesis)",' +
+        '"resumen":["1 a 3 párrafos breves: qué dice o qué dispone la publicación"],' +
+        '"importancia":"un párrafo: por qué importa a la Facultad de Ingeniería de la URP",' +
+        '"relaciones":[{"tipo":"Factor crítico de éxito"|"Amenaza"|"Oportunidad"|"Debilidad"|"Proceso","referencia":"código o nombre exacto","explicacion":"una frase"}],' +
+        '"acciones":["0 a 3 acciones concretas que convendría que la Facultad considere"],' +
+        '"advertencia":"vacío, o una frase si la información es incompleta (por ejemplo, si solo se conoce el titular)"}';
+      const { r, modelo: usado } = await llamarConRespaldo(modelo, clave, [{ role: 'user', parts: [{ text: prompt }] }], TIMEOUT_MS);
+      if (!r || r.estado !== 200) {
+        const det = (r && r.datos && r.datos.error && r.datos.error.message) || ('código ' + (r ? r.estado : 0));
+        return error('Urpito no pudo redactar en este momento: ' + det, 502, 'GEMINI', origen);
+      }
+      const b = jsonDelModelo(extraerTexto(r.datos));
+      if (!b) return error('Urpito respondió algo que no se pudo interpretar. Intente de nuevo.', 502, 'JSON_MODELO', origen);
+      const arr = (v, n, m) => (Array.isArray(v) ? v : (v ? [v] : [])).map(x => txt(x, m)).filter(Boolean).slice(0, n);
+      // Solo se aceptan códigos FODA que existen de verdad
+      const existe = {};
+      ['amenazas', 'oportunidades', 'debilidades'].forEach(k => (Array.isArray(ctx[k]) ? ctx[k] : []).forEach(x => { if (x && x.codigo) existe[String(x.codigo).toUpperCase()] = 1; }));
+      const relaciones = (Array.isArray(b.relaciones) ? b.relaciones : []).slice(0, 8).map(x => ({
+        tipo: txt(x && x.tipo, 40), referencia: txt(x && x.referencia, 200), explicacion: txt(x && x.explicacion, 400)
+      })).filter(x => {
+        if (!x.referencia || !x.explicacion) return false;
+        if (/^(amenaza|oportunidad|debilidad)/i.test(x.tipo)) {
+          const cod = (x.referencia.match(/\b[AOD]\s*-?\s*\d+\b/i) || [''])[0].replace(/[\s-]/g, '').toUpperCase();
+          return !!existe[cod];
+        }
+        return true;
+      });
+      return responder({ ok: true, version: VERSION, modelo: usado, redaccion: {
+        titulo: txt(b.titulo, 250), resumen: arr(b.resumen, 3, 1200), importancia: txt(b.importancia, 1500),
+        relaciones: relaciones, acciones: arr(b.acciones, 3, 400), advertencia: txt(b.advertencia, 300)
+      } }, 200, origen);
+    }
+
     /* --- Diagnóstico ----------------------------------------------------- */
     if (peticion.method === 'GET' && (ruta === '/' || ruta === '/diagnostico')) {
       const enfriados = {};
@@ -556,7 +626,7 @@ export default {
         orden_actual: ordenModelos(modelo),
         modelos_en_pausa: enfriados,
         tiempo_limite_por_intento_s: TIMEOUT_MS / 1000,
-        rutas: { 'POST /analizar': 'analiza una noticia', 'POST /filtrar': 'relevancia de capturas de la bandeja', 'GET /prueba': 'comprueba que Gemini responde' },
+        rutas: { 'POST /analizar': 'analiza una noticia', 'POST /filtrar': 'relevancia de capturas de la bandeja', 'POST /redactar': 'redacta la noticia que se publica desde la bandeja', 'GET /prueba': 'comprueba que Gemini responde' },
         hora_del_servidor: new Date().toISOString(),
         nota: 'Si esta pantalla no cambia después de un Deploy, el despliegue no se aplicó.'
       }, 200, origen);

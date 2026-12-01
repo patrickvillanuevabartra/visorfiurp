@@ -383,6 +383,14 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .ban-apagar{text-align:right;margin:-6px 0 12px;}
 .ban-apagar .btn-cancel{font-size:14px;padding:7px 14px;}
 .ban-alerta{color:#B91C1C;}
+.urp-redactar{margin-top:10px;display:flex;flex-direction:column;gap:6px;}
+.ibt-urp-redactar{align-self:flex-start;padding:10px 16px;border-radius:9px;border:1.5px solid #BBF7D0;background:#F0FDF4;color:#0f8f5e;font-weight:700;font-size:16px;cursor:pointer;font-family:inherit;}
+.ibt-urp-redactar:disabled{opacity:.6;cursor:wait;}
+.ban-redaccion{border:1.5px solid var(--border);border-radius:10px;padding:14px 18px;font-size:17px;line-height:1.6;color:#1e293b;background:white;max-height:480px;overflow:auto;}
+.ban-redaccion:focus{outline:2px solid #93C5FD;}
+.ban-redaccion h4{font-size:17px;color:var(--primary);margin:14px 0 4px;}
+.ban-redaccion ul{margin:4px 0 8px 22px;padding:0;}
+.ban-redaccion p{margin:0 0 8px;}
 .ban-sumilla{font-size:17px;line-height:1.5;color:#1e293b;margin:2px 0 8px;}
 .ban-mini{font-size:14px !important;padding:4px 10px !important;margin-left:6px;}
 .ban-cuenta-vista{background:#E2E8F0;color:#334155;}
@@ -591,7 +599,13 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
     <div class="fg"><label>Video <span style="font-weight:400;color:var(--muted);font-size:12px;">(opcional)</span></label><input type="text" id="f-video" placeholder="Link de YouTube, Facebook, etc."></div>
     <div class="fg"><label>Diseño incrustado <span style="font-weight:400;color:var(--muted);font-size:12px;">(opcional)</span></label><textarea id="f-embed" style="height:80px;font-family:monospace;font-size:13px;" placeholder="Pega aquí el código para insertar de Canva, YouTube, etc. (el que empieza con &lt;iframe...)"></textarea><div class="hint">En Canva: Compartir → Más → Insertar → copia el código y pégalo aquí.</div></div>
     <div class="fg"><label>Alto del diseño incrustado <span style="font-weight:400;color:var(--muted);font-size:12px;">(opcional, si aparecen franjas negras)</span></label><input type="text" id="f-embed-ratio" placeholder="Ej: 130 (deja vacío para automático)"><div class="hint">Es un porcentaje del ancho. Si el diseño sale con franjas negras arriba/abajo, prueba subir o bajar este número (ej. 100, 130, 150) hasta que calce.</div></div>
-    <div class="fg"><label>Descripción <span class="req">*</span></label><div id="f-desc-rte"></div></div>
+    <div class="fg"><label>Descripción <span class="req">*</span></label><div id="f-desc-rte"></div>
+      <div class="urp-redactar" id="f-urp-redactar" style="display:none;">
+        <button type="button" class="ibt-urp-redactar" onclick="urpRedactarFormulario()">&#10024; Pedir a Urpito que redacte la descripción</button>
+        <span class="hint">Urpito lee la fuente original y la relaciona con los factores críticos de éxito, el FODA y los procesos del SGOE. Reemplaza el texto actual; luego puede corregirlo.</span>
+        <div id="f-urp-titulo"></div>
+      </div>
+    </div>
     <div class="fg">
       <label>Etiquetas personalizadas</label>
       <div class="etiq-form-wrap" id="etiq-form-wrap"></div>
@@ -968,6 +982,8 @@ var RTE_DESC=null,RTE_CONFLICTO=null,RTE_ACRECOM=null;
 // Inicializa (o reinicia) los editores enriquecidos fijos con el contenido dado.
 function initRTEs(desc,conflicto,acrecom){
   RTE_DESC=crearRTE(document.getElementById("f-desc-rte"),textoARico(desc||""),"Resumen general...");
+  var bu=document.getElementById("f-urp-redactar"); if(bu) bu.style.display=esAdmin()?"":"none";
+  var tu=document.getElementById("f-urp-titulo"); if(tu) tu.innerHTML="";
   RTE_CONFLICTO=crearRTE(document.getElementById("f-conflicto-rte"),textoARico(conflicto||""),"Describe el riesgo u oportunidad...");
   RTE_ACRECOM=crearRTE(document.getElementById("f-acrecom-rte"),textoARico(acrecom||""),"Acción recomendada...");
 }
@@ -2412,13 +2428,73 @@ function banDescartarRuido(){
     });
   }, "Descartar", true);
 }
+// Publicar en dos pasos: 1) Urpito redacta la noticia cruzándola con el SGOE;
+// 2) el administrador revisa (puede corregir el título y el texto) y publica.
 function banPublicar(recordId){
+  var caja = document.getElementById("ban-" + recordId);
+  if(!caja) return;
+  var x = (BAN.datos.pendientes||[]).filter(function(y){ return y.recordId === recordId; })[0] || {};
   var t = (document.getElementById("ban-t-" + recordId).value || "").trim();
+  BAN.cajaOriginal = BAN.cajaOriginal || {};
+  BAN.cajaOriginal[recordId] = caja.innerHTML;
+  caja.innerHTML = "<div class='urp-cargando'><div class='urp-giro'></div><div><b>Urpito está redactando la noticia…</b><br>" +
+    "Leo la publicación original y la relaciono con los factores críticos de éxito, el FODA y los procesos del SGOE. Puede tardar hasta un minuto.</div></div>";
+  banPost("bandejaRedactar", { captura: { recordId: recordId } }, function(o){
+    var desc, titulo = t, aviso = "";
+    if(o.ok){ desc = o.descripcion; titulo = o.titulo || t; }
+    else {
+      desc = o.respaldo || ("<p>" + esc(x.titulo || t) + "</p>");
+      aviso = "<div class='urp-aviso urp-aviso-err'>Urpito no pudo redactar en este momento (" + esc(o.error || "sin respuesta") + "). " +
+              "Abajo está el texto capturado: puede completarlo usted, o pulsar «Volver» e intentarlo más tarde.</div>";
+    }
+    caja.innerHTML =
+      "<div class='urp-sec-t'>Revise la noticia antes de publicarla</div>" + aviso +
+      "<label for='ban-pt-" + esc(recordId) + "'>Título</label>" +
+      "<input id='ban-pt-" + esc(recordId) + "' value='" + esc(titulo) + "'>" +
+      "<label>Descripción <span class='ban-meta'>(puede corregir o borrar lo que quiera antes de publicar)</span></label>" +
+      "<div class='ban-redaccion' id='ban-pd-" + esc(recordId) + "' contenteditable='true'>" + desc + "</div>" +
+      "<div class='ban-acc'>" +
+        "<button class='btn-cancel' onclick='banVolver(\"" + esc(recordId) + "\")'>Volver</button>" +
+        "<button class='btn-save' onclick='banConfirmarPublicar(\"" + esc(recordId) + "\")'>Publicar en el VISOR</button>" +
+      "</div>";
+  });
+}
+function urpRedactarFormulario(){
+  var tit=(document.getElementById("f-tit").value||"").trim();
+  var texto=(RTE_DESC&&RTE_DESC.innerText||"").trim();
+  if(!tit&&!texto){ tst("Escriba al menos el título o pegue el texto de la noticia"); return; }
+  var hacer=function(){
+    var btn=document.querySelector(".ibt-urp-redactar");
+    if(btn){ btn.disabled=true; btn.textContent="Urpito está redactando… (puede tardar un minuto)"; }
+    banPost("redactarNoticia",{ noticia:{ titulo:tit, fuente:(document.getElementById("f-rm").value||""),
+      fecha:(document.getElementById("f-fec").value||""), enlace:(document.getElementById("f-url").value||""), texto:texto } },function(o){
+      if(btn){ btn.disabled=false; btn.innerHTML="&#10024; Pedir a Urpito que redacte la descripción"; }
+      if(!o.ok){ tst("Urpito no pudo redactar: "+(o.error||"intente de nuevo")); return; }
+      RTE_DESC.innerHTML=limpiarHtmlRico(o.descripcion);
+      var tu=document.getElementById("f-urp-titulo");
+      if(tu&&o.titulo&&o.titulo!==tit){
+        tu.innerHTML="<div class='urp-aviso' style='margin-top:8px;'>Título que sugiere Urpito: <b>"+esc(o.titulo)+"</b> "+
+          "<button type='button' class='btn-cancel ban-mini' id='f-urp-usar'>Usar este título</button></div>";
+        document.getElementById("f-urp-usar").onclick=function(){ document.getElementById("f-tit").value=o.titulo; tu.innerHTML=""; tst("Título actualizado"); };
+      }
+      tst("Listo: revise la descripción y guarde los cambios");
+    });
+  };
+  if(texto.length>40) sfc("Urpito reemplazará la descripción actual por una nueva redacción. ¿Continuar?",hacer,"Redactar",false);
+  else hacer();
+}
+function banVolver(recordId){
+  var caja = document.getElementById("ban-" + recordId);
+  if(caja && BAN.cajaOriginal && BAN.cajaOriginal[recordId]) caja.innerHTML = BAN.cajaOriginal[recordId];
+}
+function banConfirmarPublicar(recordId){
+  var t = (document.getElementById("ban-pt-" + recordId).value || "").trim();
+  var d = (document.getElementById("ban-pd-" + recordId).innerHTML || "").trim();
   if(!t){ tst("Escriba el título de la noticia"); return; }
-  sfc("¿Publicar esta captura en el VISOR?\n\nSe creará la noticia «" + t + "» y se avisará por correo a los usuarios.", function(){
+  sfc("¿Publicar esta noticia en el VISOR?\n\n«" + t + "»\n\nSe avisará por correo a los usuarios.", function(){
     var caja = document.getElementById("ban-" + recordId);
     if(caja) caja.style.opacity = ".5";
-    banPost("bandejaPublicar", { captura: { recordId: recordId, titulo: t, por: USER ? USER.nombre : "", email: USER ? USER.email : "" } }, function(o){
+    banPost("bandejaPublicar", { captura: { recordId: recordId, titulo: t, descripcion: d, por: USER ? USER.nombre : "", email: USER ? USER.email : "" } }, function(o){
       if(!o.ok){ if(caja) caja.style.opacity = ""; tst("No se pudo publicar: " + (o.error || "")); return; }
       banQuitar(recordId);
       tst("Publicada en el VISOR. Puede abrirla y pulsar ✨ para que Urpito la analice.");
