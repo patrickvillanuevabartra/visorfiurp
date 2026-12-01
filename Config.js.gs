@@ -2285,7 +2285,6 @@ function redaccionAHtml(r, x) {
   if (r.advertencia) h += '<p><i>Nota: ' + escHtml(r.advertencia) + '</i></p>';
   var doc = String(x.texto || '').match(/\n\nDocumento:\s*(https?:\/\/\S+)/);
   if (doc) h += '<p><b>Documento oficial:</b> <a href="' + escHtml(doc[1]) + '" target="_blank" rel="noopener">descargar el PDF</a></p>';
-  h += '<p><i>Redactado por Urpito a partir de la publicación original y del SGOE de la Facultad; revisado por el administrador.</i></p>';
   return h;
 }
 
