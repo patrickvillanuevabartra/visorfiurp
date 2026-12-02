@@ -383,6 +383,23 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .ban-apagar{text-align:right;margin:-6px 0 12px;}
 .ban-apagar .btn-cancel{font-size:14px;padding:7px 14px;}
 .ban-alerta{color:#B91C1C;}
+.crit-link{display:inline-block;margin-top:6px;background:none;border:none;padding:0;color:var(--blue);font-size:16px;font-weight:600;text-decoration:underline;cursor:pointer;font-family:inherit;}
+.crit-mini{background:none;border:none;padding:0;color:var(--blue);font-size:15px;font-weight:600;text-decoration:underline;cursor:pointer;font-family:inherit;}
+.crit-modal{width:860px;font-size:17px;line-height:1.55;}
+.crit-modal h4{font-size:18px;color:var(--primary);margin:16px 0 6px;}
+.crit-modal p{margin:0 0 10px;}
+.crit-tabla{width:100%;border-collapse:collapse;font-size:16px;margin:6px 0 10px;}
+.crit-tabla th,.crit-tabla td{border:1px solid var(--border);padding:8px 10px;text-align:left;vertical-align:top;}
+.crit-tabla th{background:var(--surface);}
+.crit-nota{font-size:14px;color:var(--muted);}
+.crit-niveles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin:6px 0 12px;font-size:16px;}
+.ban-crit{margin:-4px 0 14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
+.ban-puntaje{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:4px 0 8px;font-size:15px;color:#334155;}
+.ban-pt-total{background:var(--primary);color:white;border-radius:8px;padding:3px 10px;}
+.ban-pt{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:2px 8px;}
+.ban-pt-n{color:var(--muted);}
+.ban-pt-x{color:var(--muted);font-size:13px;}
+@media(max-width:600px){.crit-tabla{font-size:14px;}}
 .ban-conf{display:inline-block;font-size:13px;font-weight:700;padding:3px 10px;border-radius:20px;}
 .ban-conf-of{background:#DCFCE7;color:#166534;}
 .ban-conf-co{background:#E0F2FE;color:#075985;}
@@ -500,6 +517,7 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
     <div style="flex:1;">
       <div class="portal-title">VISOR &mdash; Vigilancia de Información de Sectores, Opinión y Regulaciones</div>
       <div class="portal-sub">Facultad de Ingeniería &mdash; URP</div>
+      <button type="button" class="crit-link" onclick="verCriterios()">&#9432; ¿Cómo se seleccionan y califican las noticias?</button>
     </div>
     <div id="sesion-box" style="flex-shrink:0;"></div>
   </div>
@@ -2382,6 +2400,9 @@ function banPintar(){
        "<span>Última revisión: <b>" + esc(d.ultima_captura || "todavía ninguna") + "</b></span>" +
        "<span>" + (d.automatica ? "Revisión automática: <b>activa, cada hora</b>" : "<b class='ban-alerta'>Revisión automática apagada</b>") + "</span>" +
        "<button class='btn-cancel' id='banCapturar' onclick='banCapturarAhora()'>&#8635; Revisar las fuentes ahora</button></div>";
+  h += "<div class='ban-crit'><button type='button' class='crit-mini' onclick='verCriterios()'>&#9432; ¿Cómo califica Urpito? (criterios y puntaje)</button>" +
+       (d.sin_rubrica ? " <span class='ban-meta'>" + d.sin_rubrica + (d.sin_rubrica === 1 ? " captura fue calificada" : " capturas fueron calificadas") + " con el método anterior.</span> " +
+         "<button type='button' class='btn-cancel ban-mini' id='banRecal' onclick='banRecalificar()'>Recalificar con la rúbrica</button>" : "") + "</div>";
   if(!d.automatica) h += "<div class='urp-aviso ban-activar'><div>La revisión automática está apagada: las fuentes solo se revisan cuando usted pulsa «Revisar las fuentes ahora». " +
        "Al activarla, reviso las fuentes <b>cada hora</b>, también de noche y en feriados, sin que nadie tenga el VISOR abierto.</div>" +
        "<button class='btn-save' id='banAuto' onclick='banAutomatica(true)'>&#9654; Activar la revisión automática</button></div>";
@@ -2408,6 +2429,7 @@ function banTarjeta(x){
     "<span class='ban-meta'>" + esc(x.fuente || "") + (x.fecha ? " · " + esc(x.fecha) : "") + "</span></div>" +
     "<div class='ban-orig'>" + esc(x.titulo) + "</div>" +
     (banEsNorma(x) ? "<div class='ban-sumilla'><b>Qué dispone:</b> " + esc(String(x.texto).split(/\n\nDocumento:/)[0]) + "</div>" : "") +
+    banPuntajeHtml(x.puntaje) +
     (x.motivo ? "<div class='urp-porque'><b>Urpito:</b> " + esc(x.motivo) + "</div>" : "") +
     (x.texto ? "<details class='ban-texto'><summary>Leer el texto capturado</summary><div>" + esc(x.texto).replace(/\n/g, "<br>") + "</div></details>" : "") +
     "<label for='ban-t-" + id + "'>Título con el que se publicará</label>" +
@@ -2570,6 +2592,15 @@ function banReevaluar(){
     banAbrir();
   }, 330000);
 }
+function banRecalificar(){
+  var b = document.getElementById("banRecal");
+  if(b){ b.disabled = true; b.textContent = "Urpito está recalificando… (puede tardar un minuto)"; }
+  banJsonp("bandeja_reevaluar=rubrica", function(r){
+    if(!r.ok){ tst(r.error || "No se pudo recalificar ahora"); if(b){ b.disabled = false; b.textContent = "Recalificar con la rúbrica"; } return; }
+    tst("Urpito recalificó " + (r.evaluadas || 0) + (r.quedan ? "; quedan " + r.quedan + " para el siguiente intento" : ""));
+    banAbrir();
+  }, 330000);
+}
 function banCapturarAhora(){
   var b = document.getElementById("banCapturar");
   if(b){ b.disabled = true; b.textContent = "Revisando las fuentes… (puede tardar un minuto)"; }
@@ -2623,6 +2654,52 @@ function banAgregarFuente(){
     tst("Fuente agregada. Se revisará en la próxima vuelta (o pulse «Revisar las fuentes ahora»).");
     banVer("fuentes");
   });
+}
+
+
+// ============================================================================
+// METODOLOGÍA: cómo se seleccionan y califican las noticias (visible para todos)
+// ============================================================================
+function verCriterios(){
+  var ov = document.getElementById("critOverlay");
+  if(!ov){
+    ov = document.createElement("div"); ov.className = "overlay"; ov.id = "critOverlay";
+    ov.innerHTML = "<div class='modal crit-modal'>" +
+      "<div class='modal-title'>&#9432; ¿Cómo se seleccionan y califican las noticias del VISOR?</div>" +
+      "<h4>1. De dónde vienen</h4>" +
+      "<p>Cada hora, el VISOR revisa automáticamente fuentes vigiladas: las secciones de <b>Noticias</b> y <b>Normas y documentos</b> de entidades del Estado en gob.pe (SUNEDU, MINEDU, PRODUCE, MINCETUR), búsquedas de Google Noticias sobre temas de la Facultad y páginas que se agregan con el tiempo. " +
+      "Si la misma noticia aparece en varios medios, se conserva <b>solo la versión de la fuente más confiable</b> (oficial antes que medio de comunicación).</p>" +
+      "<h4>2. Cómo se califica cada noticia</h4>" +
+      "<p>Urpito, el asistente de inteligencia artificial del SGOE, califica cada captura con <b>cuatro criterios de 0 a 3 puntos</b>. El puntaje total va de <b>0 a 12</b>.</p>" +
+      "<table class='crit-tabla'><thead><tr><th>Criterio</th><th>Qué mide</th><th>0 puntos</th><th>3 puntos</th></tr></thead><tbody>" +
+      "<tr><td><b>Alcance</b></td><td>A quién afecta</td><td>A nadie de la Facultad</td><td>A la Facultad, a la URP o a todas las universidades</td></tr>" +
+      "<tr><td><b>Autoridad de la fuente</b><br><span class='crit-nota'>(la calcula el sistema)</span></td><td>Quién lo publica</td><td>No se usa el 0: <b>1</b> = fuente no verificada; <b>2</b> = medio de comunicación confiable (RPP, El Comercio, Gestión…)</td><td>Fuente oficial (gob.pe, El Peruano, Andina, SUNEDU, SINEACE, Congreso, universidades en su propio sitio)</td></tr>" +
+      "<tr><td><b>Vínculo con el SGOE</b></td><td>Con qué del sistema de gestión se relaciona</td><td>Con nada</td><td>Con varios elementos concretos: factores críticos de éxito, códigos del FODA o procesos clave</td></tr>" +
+      "<tr><td><b>Urgencia</b></td><td>Si hay que actuar</td><td>Solo informativo</td><td>Obligación nueva, plazo, consulta pública o entrada en vigencia</td></tr>" +
+      "</tbody></table>" +
+      "<h4>3. Cómo se decide el nivel</h4>" +
+      "<div class='crit-niveles'>" +
+        "<div><span class='ban-r ban-r-alta'>Alta</span> 9 a 12 puntos</div>" +
+        "<div><span class='ban-r ban-r-media'>Media</span> 5 a 8 puntos</div>" +
+        "<div><span class='ban-r ban-r-baja'>Baja</span> 2 a 4 puntos</div>" +
+        "<div><span class='ban-r ban-r-no'>No relevante</span> 0 a 1 punto, <b>o alcance 0</b></div>" +
+      "</div>" +
+      "<p><b>Ejemplo:</b> una norma de la SUNEDU que crea una obligación nueva para todas las universidades: alcance 3 + fuente oficial 3 + vínculo con el proceso de licenciamiento 2 + urgencia 3 = <b>11 puntos → Alta</b>.</p>" +
+      "<p>Una noticia con <b>alcance 0</b> (por ejemplo, la designación de un funcionario o un tema sin relación con la educación) es «No relevante» aunque venga de una fuente oficial.</p>" +
+      "<h4>4. Quién decide qué se publica</h4>" +
+      "<p>La calificación solo ordena el trabajo. Lo «No relevante» se descarta automáticamente (queda registrado), lo de relevancia baja queda al final, y <b>nada se publica en el VISOR sin la revisión de un administrador</b>, que puede corregir el título, el texto y los puntos principales antes de publicar.</p>" +
+      "<div class='modal-btns'><button class='btn-save' onclick=\"document.getElementById('critOverlay').classList.remove('open')\">Entendido</button></div>" +
+      "</div>";
+    document.body.appendChild(ov);
+  }
+  ov.classList.add("open");
+}
+function banPuntajeHtml(p){
+  if(!p) return "";
+  var parte = function(n, v, extra){ return "<span class='ban-pt'><span class='ban-pt-n'>" + n + "</span> <b>" + v + "</b>/3" + (extra ? " <span class='ban-pt-x'>(" + esc(extra) + ")</span>" : "") + "</span>"; };
+  return "<div class='ban-puntaje'><span class='ban-pt-total'>Puntaje <b>" + p.total + "</b>/12</span>" +
+    parte("Alcance", p.alcance) + parte("Fuente", p.fuente) + parte("SGOE", p.sgoe, p.sgoe_ref) + parte("Urgencia", p.urgencia) +
+    "<button type='button' class='crit-mini' onclick='verCriterios()'>¿Cómo se calcula?</button></div>";
 }
 
 // Reenvía por correo la notificación de una noticia ya publicada (solo admin).

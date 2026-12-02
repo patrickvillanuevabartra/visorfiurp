@@ -35,7 +35,7 @@
 ============================================================================ */
 
 /* --- Sello de versión: cámbialo en cada despliegue ----------------------- */
-const VERSION = 'v1.7 · 2026-12-01 · puntos principales relacionados con FCE, FODA y procesos';
+const VERSION = 'v1.8 · 2026-12-02 · relevancia por rúbrica de puntaje (alcance, SGOE, urgencia)';
 
 /* --- Modelo -------------------------------------------------------------- */
 const MODELO_POR_DEFECTO = 'gemini-flash-lite-latest';
@@ -499,26 +499,31 @@ export default {
         'de la Universidad Ricardo Palma (cinco carreras: Civil, Industrial, Electrónica, Informática y Mecatrónica; ' +
         'sistema de gestión ISO 21001). Para cada publicación capturada automáticamente decide si vale la pena que ' +
         'el administrador la revise.\n\n' +
-        'Relevancia:\n' +
-        '- "Alta": afecta directamente a la Facultad o a la universidad: normas o decisiones de SUNEDU, MINEDU, ' +
-        'Congreso o SINEACE sobre universidades; acreditación; licenciamiento; movimientos importantes de universidades ' +
-        'competidoras en ingeniería; noticias sobre la URP.\n' +
-        '- "Media": tendencias de educación superior, ingeniería, tecnología o empleabilidad que conviene vigilar.\n' +
-        '- "Baja": tema relacionado pero lejano o repetido.\n' +
-        '- "No relevante": no tiene relación con la Facultad (deportes, farándula, política sin vínculo con educación, etc.).\n' +
+        'Califica cada publicación con esta RÚBRICA (de 0 a 3 puntos por criterio). La fuente la califica el sistema, no tú.\n' +
+        '1) "alcance" — ¿a quién afecta?\n' +
+        '   0 = a nadie de la Facultad (deportes, farándula, política sin vínculo con educación, actos administrativos internos de otra entidad);\n' +
+        '   1 = tema educativo o del sector lejano a la Facultad (un instituto, colegio, empresa o universidad específica de otra región);\n' +
+        '   2 = a la educación superior o a la ingeniería en general (tendencias, empleabilidad, competidores en ingeniería);\n' +
+        '   3 = directamente a la Facultad, a la URP o a TODAS las universidades (normas o decisiones de SUNEDU, MINEDU, SINEACE o el Congreso; acreditación; licenciamiento; noticias de la URP).\n' +
+        '2) "sgoe" — ¿con qué del SGOE se relaciona?\n' +
+        '   0 = con nada; 1 = relación general con la calidad educativa; 2 = con un factor crítico de éxito, una amenaza u oportunidad concreta; ' +
+        '3 = con varios elementos concretos o con un proceso clave (licenciamiento, acreditación, gestión curricular). En "sgoe_ref" pon SOLO los códigos o nombres (por ejemplo: "A17, O12, E03.01").\n' +
+        '3) "urgencia" — ¿hay que actuar?\n' +
+        '   0 = solo informativo; 1 = conviene seguirlo; 2 = habrá cambios próximos (proyecto de norma, anuncio oficial); ' +
+        '3 = obligación nueva, plazo, consulta pública abierta o entrada en vigencia.\n' +
         'Normas y documentos de entidades del Estado (gob.pe): la mayoría son actos administrativos internos de esa entidad ' +
-        'y son "No relevante": autorizaciones de viaje, designaciones, encargos y renuncias de funcionarios, delegación de ' +
-        'facultades, sanciones o recursos de apelación de personas o empresas, contrataciones, convocatorias CAS, dietas, ' +
-        'modificaciones presupuestales o del cuadro de necesidades, casos de un instituto, colegio, embarcación o empresa ' +
-        'específica. Solo sube de nivel una norma de alcance general que cambie reglas para universidades, carreras de ' +
-        'ingeniería, investigación, calidad educativa, acreditación, becas o el sector productivo en que trabajan los egresados.\n' +
-        'Sé exigente: ante la duda entre dos niveles, elige el más bajo.\n\n' +
+        '(autorizaciones de viaje, designaciones, encargos y renuncias de funcionarios, delegación de facultades, sanciones o ' +
+        'recursos de apelación de personas o empresas, contrataciones, convocatorias CAS, dietas, modificaciones presupuestales, ' +
+        'casos de un instituto, colegio, embarcación o empresa específica): su alcance es 0. Solo una norma de alcance general que ' +
+        'cambie reglas para universidades, carreras de ingeniería, investigación, calidad educativa, acreditación, becas o el sector ' +
+        'productivo en que trabajan los egresados tiene alcance 2 o 3.\n' +
+        'Sé objetivo: califica cada criterio por separado según su definición.\n\n' +
         (lst(ctx.fces, 40) ? 'Factores críticos de éxito de la Facultad:\n' + lst(ctx.fces, 40) + '\n\n' : '') +
         (lst(ctx.amenazas, 40) ? 'Amenazas registradas:\n' + lst(ctx.amenazas, 40) + '\n\n' : '') +
         (lst(ctx.oportunidades, 40) ? 'Oportunidades registradas:\n' + lst(ctx.oportunidades, 40) + '\n\n' : '') +
         'PUBLICACIONES:\n' + items.map(x => '[' + x.n + '] ' + x.titulo + ' · Fuente: ' + x.fuente +
           (x.fecha ? ' · ' + x.fecha : '') + (x.texto ? '\n' + x.texto : '')).join('\n\n') +
-        '\n\nResponde SOLO con JSON: {"resultados":[{"n":número,"relevancia":"Alta"|"Media"|"Baja"|"No relevante",' +
+        '\n\nResponde SOLO con JSON: {"resultados":[{"n":número,"alcance":0-3,"sgoe":0-3,"sgoe_ref":"códigos","urgencia":0-3,' +
         '"motivo":"una frase sencilla: por qué importa (o no) a la Facultad",' +
         '"titulo_sugerido":"título claro y neutral para el VISOR, máximo 20 palabras"}]} con una entrada por publicación.\n' +
         'Título sugerido: debe decir DE QUÉ TRATA, no solo repetir el número. En normas y documentos, describe lo que ' +
@@ -531,11 +536,16 @@ export default {
         return error('Urpito no pudo filtrar en este momento: ' + det, 502, 'GEMINI', origen);
       }
       const bruto = jsonDelModelo(extraerTexto(r.datos)) || {};
-      const NIV = ['Alta', 'Media', 'Baja', 'No relevante'];
+      // El nivel final (Alta, Media, Baja, No relevante) lo calcula Apps Script sumando
+      // estos puntajes con el de la fuente; aquí solo se validan los números.
+      const p03 = v => { const k = parseInt(v, 10); return isNaN(k) ? null : Math.max(0, Math.min(3, k)); };
       const resultados = items.map(x => {
         const e = (Array.isArray(bruto.resultados) ? bruto.resultados : []).find(y => parseInt(y.n, 10) === x.n) || {};
-        const rel = NIV.find(v => norm(v) === norm(e.relevancia)) || 'Sin evaluar';
-        return { n: x.n, relevancia: rel, motivo: txt(e.motivo, 400), titulo_sugerido: txt(e.titulo_sugerido, 200) };
+        const a = p03(e.alcance), g = p03(e.sgoe), u = p03(e.urgencia);
+        const ok = a !== null && g !== null && u !== null;
+        return { n: x.n, relevancia: ok ? 'Calificada' : 'Sin evaluar',
+                 puntaje: ok ? { alcance: a, sgoe: g, sgoe_ref: txt(e.sgoe_ref, 120), urgencia: u } : null,
+                 motivo: txt(e.motivo, 400), titulo_sugerido: txt(e.titulo_sugerido, 200) };
       });
       return responder({ ok: true, version: VERSION, modelo: usado, resultados: resultados }, 200, origen);
     }

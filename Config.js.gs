@@ -83,7 +83,8 @@ var FODA = {
 };
 // ====== VIGILANCIA AUTOMÁTICA (fuentes RSS → bandeja de entrada) ============
 var ENTITY_FUENTES = 'dcQtddLvrcN4omWRG1WP5c';  // tabla "Fuentes vigiladas VISOR"
-var ENTITY_BANDEJA = 'cvzCoozHndGAWZW47dTdml';  // tabla "Bandeja de entrada VISOR"
+var ENTITY_BANDEJA = 'cvzCoozHndGAWZW47dTdml';
+var FBAN_PUNTAJE = 'cVW4fIWPLcUPpcOCkIWRqh';   // «Calificación de Urpito» (JSON con el puntaje por criterio)  // tabla "Bandeja de entrada VISOR"
 var FFUE = { nombre:'cbWPtcQ0Lpkz3dHSkBcvH6', feed:'acehJdPYfikBDJCmk8W6mi', tipo:'c2W6dcQZDdLOk-WRpcI8oO',
              activa:'b3umo_WQjcKiohhNldJmo3', ultima:'dcQCoxmY5cTykXW4jzgCkR', resultado:'ckWRO4pSjcpOhcQXinW7jt' };
 var FBAN = { titulo:'dcP8k2WPHcV4BdI1dcLmk2', enlace:'dcGwvEW6jcPOoTFLaiDmkh', fuente:'amkSkRW61gdOksWR43zq5b',
@@ -327,8 +328,8 @@ function doGet(e) {
   if (params.capturar_ahora) {
     return jsonp(cb, capturarFuentes());
   }
-  if (params.bandeja_reevaluar) {           // botón «Pedir a Urpito que las evalúe»
-    return jsonp(cb, reevaluarPendientes(30));
+  if (params.bandeja_reevaluar) {           // botón «Calificar ahora» (y «Recalificar con la rúbrica»)
+    return jsonp(cb, reevaluarPendientes(30, params.bandeja_reevaluar === 'rubrica'));
   }
   if (params.captura_activar) {             // botón «Activar la revisión automática» de la bandeja
     return jsonp(cb, cambiarCapturaAutomatica(params.captura_activar !== '0'));
@@ -1988,7 +1989,8 @@ function leerBandeja() {
              fuente: limpiarTxt(v[FBAN.fuente]), fecha: limpiarTxt(v[FBAN.fecha]), texto: String(v[FBAN.texto] || ''),
              estado: limpiarTxt(v[FBAN.estado]) || 'Pendiente', relevancia: limpiarTxt(v[FBAN.relevancia]) || 'Sin evaluar',
              motivo: limpiarTxt(v[FBAN.motivo]), sugerido: limpiarTxt(v[FBAN.sugerido]),
-             capturada: limpiarTxt(v[FBAN.capturada]), revisado: limpiarTxt(v[FBAN.revisado]), noticia: limpiarTxt(v[FBAN.noticia]) };
+             capturada: limpiarTxt(v[FBAN.capturada]), revisado: limpiarTxt(v[FBAN.revisado]), noticia: limpiarTxt(v[FBAN.noticia]),
+             puntaje: (function(){ try { return JSON.parse(v[FBAN_PUNTAJE] || 'null'); } catch (e) { return null; } })() };
   });
 }
 
@@ -2001,7 +2003,7 @@ function listarBandeja() {
   var pend = todo.filter(function(x){ return x.estado === 'Pendiente' && !enEspera(x); });
   pend.sort(function(a, b){
     var d = (peso[a.relevancia] != null ? peso[a.relevancia] : 2) - (peso[b.relevancia] != null ? peso[b.relevancia] : 2);
-    return d || (fechaOrden(b.fecha) - fechaOrden(a.fecha));
+    return d || (((b.puntaje && b.puntaje.total) || 0) - ((a.puntaje && a.puntaje.total) || 0)) || (fechaOrden(b.fecha) - fechaOrden(a.fecha));
   });
   pend.forEach(function(x){
     x.texto = x.texto.slice(0, 3000);
@@ -2012,6 +2014,7 @@ function listarBandeja() {
            publicadas: todo.filter(function(x){ return x.estado === 'Publicada'; }).length,
            descartadas: todo.filter(function(x){ return x.estado === 'Descartada'; }).length,
            en_espera: todo.filter(enEspera).length,
+           sin_rubrica: pend.filter(function(x){ return !x.puntaje; }).length,
            ultima_captura: props.getProperty('ULTIMA_CAPTURA') || '',
            automatica: tieneDisparadorCaptura() };
 }
@@ -2102,6 +2105,7 @@ function capturarFuentes() {
       var v = {};
       v[FBAN.titulo] = x.titulo; v[FBAN.enlace] = x.enlace; v[FBAN.fuente] = x.fuente; v[FBAN.fecha] = x.fecha;
       v[FBAN.texto] = x.texto; v[FBAN.relevancia] = x.relevancia || 'Sin evaluar';
+      if (x.puntaje) v[FBAN_PUNTAJE] = JSON.stringify(x.puntaje);
       // Lo que Urpito considera «No relevante» se guarda ya descartado: no llega a la bandeja,
       // pero queda registrado para no volver a capturarlo y para poder revisarlo en QuintaDB.
       // Solo entra a la bandeja lo que Urpito ya calificó; lo demás queda «En espera»
@@ -2184,6 +2188,30 @@ function elegirMejorFuente(nuevas, bandeja) {
   return { nuevas: quedan, reemplazadas: reemplazadas, omitidas: omitidas };
 }
 
+// ---- Rúbrica de relevancia de la bandeja ----
+// Cuatro criterios de 0 a 3 puntos (total de 0 a 12):
+//   Alcance (Urpito) · Autoridad de la fuente (el sistema) · Vínculo con el SGOE (Urpito) · Urgencia (Urpito)
+// Nivel: Alta 9-12 · Media 5-8 · Baja 2-4 · No relevante 0-1. Si el alcance es 0, siempre «No relevante».
+var RUBRICA_UMBRALES = { alta: 9, media: 5, baja: 2 };
+function puntajeFuente(x) {
+  var c = (x.confianza != null) ? x.confianza
+        : (/^gob\.pe ·/.test(x.fuente || '') ? 2 : confianzaFuente(x.enlace, '', String(x.fuente || '').replace(/^.*\(([^)]*)\)\s*$/, '$1')));
+  return c === 2 ? 3 : (c === 1 ? 2 : 1);
+}
+function nivelPorPuntaje(p) {
+  if (!p.alcance) return 'No relevante';
+  if (p.total >= RUBRICA_UMBRALES.alta) return 'Alta';
+  if (p.total >= RUBRICA_UMBRALES.media) return 'Media';
+  if (p.total >= RUBRICA_UMBRALES.baja) return 'Baja';
+  return 'No relevante';
+}
+function calificarConRubrica(x, p) {
+  var f = puntajeFuente(x);
+  x.puntaje = { alcance: p.alcance, fuente: f, sgoe: p.sgoe, sgoe_ref: p.sgoe_ref || '', urgencia: p.urgencia,
+                total: p.alcance + f + p.sgoe + p.urgencia };
+  x.relevancia = nivelPorPuntaje(x.puntaje);
+}
+
 function evaluarRelevancia(lista) {
   if (!lista.length) return;
   var ctx = {};
@@ -2215,7 +2243,8 @@ function evaluarRelevancia(lista) {
         (j.resultados || []).forEach(function(r){
           var x = lote[(parseInt(r.n, 10) || 0) - 1];
           if (!x || !r.relevancia || r.relevancia === 'Sin evaluar') return;
-          x.relevancia = r.relevancia; x.motivo = r.motivo; x.sugerido = r.titulo_sugerido; algun = true;
+          x.motivo = r.motivo; x.sugerido = r.titulo_sugerido;
+          if (r.puntaje) { calificarConRubrica(x, r.puntaje); algun = true; }
         });
         if (algun) break;
       } catch (e) {}
@@ -2226,8 +2255,10 @@ function evaluarRelevancia(lista) {
 // Vuelve a pedir a Urpito la evaluación de las capturas pendientes que quedaron «Sin evaluar»
 // (por ejemplo, porque Gemini estaba saturado). Se ejecuta al final de cada revisión
 // y desde el botón «Pedir a Urpito que las evalúe» de la bandeja.
-function reevaluarPendientes(maximo) {
-  var pend = leerBandeja().filter(function(x){ return x.estado === 'En espera' || (x.estado === 'Pendiente' && x.relevancia === 'Sin evaluar'); })
+function reevaluarPendientes(maximo, sinPuntaje) {
+  // sinPuntaje: también recalifica con la rúbrica lo pendiente que se calificó con el método anterior.
+  var pend = leerBandeja().filter(function(x){ return x.estado === 'En espera' || (x.estado === 'Pendiente' && x.relevancia === 'Sin evaluar') ||
+                                                      (sinPuntaje && x.estado === 'Pendiente' && !x.puntaje); })
                           .slice(0, maximo || 30);
   pend.forEach(function(x){ x.relevancia = ''; });
   if (!pend.length) return { ok: true, evaluadas: 0, quedan: 0 };
@@ -2241,7 +2272,9 @@ function reevaluarPendientes(maximo) {
     }
     var v = {};
     v[FBAN.relevancia] = x.relevancia; v[FBAN.motivo] = x.motivo || ''; v[FBAN.sugerido] = x.sugerido || '';
+    if (x.puntaje) v[FBAN_PUNTAJE] = JSON.stringify(x.puntaje);
     v[FBAN.estado] = 'Pendiente';
+    if (x.puntaje) v[FBAN_PUNTAJE] = JSON.stringify(x.puntaje);
     if (x.relevancia === 'No relevante') { v[FBAN.estado] = 'Descartada'; v[FBAN.revisado] = 'Urpito (automático)'; }
     actualizarRegistroQuinta(x.recordId, v);
     hechas++;
