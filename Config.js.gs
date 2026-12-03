@@ -1458,7 +1458,8 @@ var LEER_ESTRICTO = false;   // en la captura se activa: mejor no capturar que d
 function leerTablaCompleta(entityId) {
   var filas = [];
   var page = 1;
-  while (page <= 100) {
+  while (page <= 400) {
+    if (page === 400 && LEER_ESTRICTO) throw new Error('La tabla es demasiado grande para leerla completa');
     var url = QUINTA_BASE + '/apps/' + APP_ID + '/dtypes/entity/' + entityId
             + '.json?rest_api_key=' + encodeURIComponent(getApiKey()) + '&page=' + page;
     var data = null;
@@ -2001,6 +2002,10 @@ function listarBandeja() {
   // Solo llega a la bandeja lo que Urpito ya calificó. Lo que espera su calificación no se muestra.
   var enEspera = function(x){ return x.estado === 'En espera' || (x.estado === 'Pendiente' && x.relevancia === 'Sin evaluar'); };
   var pend = todo.filter(function(x){ return x.estado === 'Pendiente' && !enEspera(x); });
+  // Si una misma publicación quedó repetida, se muestra una sola vez (la calificada más recientemente).
+  var unicos = {};
+  pend.sort(function(a, b){ return (b.puntaje ? 1 : 0) - (a.puntaje ? 1 : 0) || fechaOrden(b.capturada) - fechaOrden(a.capturada); });
+  pend = pend.filter(function(x){ var k = claveEnlace(x.enlace) || x.recordId; if (unicos[k]) return false; unicos[k] = 1; return true; });
   pend.sort(function(a, b){
     var d = (peso[a.relevancia] != null ? peso[a.relevancia] : 2) - (peso[b.relevancia] != null ? peso[b.relevancia] : 2);
     return d || (((b.puntaje && b.puntaje.total) || 0) - ((a.puntaje && a.puntaje.total) || 0)) || (fechaOrden(b.fecha) - fechaOrden(a.fecha));
@@ -2025,6 +2030,49 @@ function fechaOrden(t) {   // "d/M/yyyy HH:mm" -> número ordenable
 }
 
 // Lee todas las fuentes activas y deja lo nuevo en la bandeja.
+// ---- Índice de lo ya capturado ----
+// Guarda una huella corta (10 caracteres) de cada enlace y título ya visto, en las propiedades
+// del script. Así no hace falta leer toda la bandeja para no repetir capturas, y lo que Urpito
+// descarta automáticamente no necesita guardarse como fila en QuintaDB.
+var INDICE_MAX = 15000, INDICE_TROZO = 8000;
+function huella(t) {
+  var d = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(t), Utilities.Charset.UTF_8);
+  return Utilities.base64EncodeWebSafe(d).slice(0, 10);
+}
+function leerIndice() {
+  var props = PropertiesService.getScriptProperties(), n = Number(props.getProperty('IDX_N') || 0), txt = '';
+  for (var i = 0; i < n; i++) txt += (props.getProperty('IDX_' + i) || '');
+  return txt ? txt.split(',').filter(Boolean) : [];
+}
+function guardarIndice(lista) {
+  var props = PropertiesService.getScriptProperties();
+  lista = lista.slice(-INDICE_MAX);
+  var txt = lista.join(','), trozos = [];
+  for (var i = 0; i < txt.length; i += INDICE_TROZO) trozos.push(txt.slice(i, i + INDICE_TROZO));
+  var viejo = Number(props.getProperty('IDX_N') || 0), v = { IDX_N: String(trozos.length) };
+  trozos.forEach(function(t, k){ v['IDX_' + k] = t; });
+  props.setProperties(v);
+  for (var j = trozos.length; j < viejo; j++) props.deleteProperty('IDX_' + j);
+}
+// Construye el índice desde la bandeja (solo la primera vez o si se borra).
+function reconstruirIndice() {
+  var claves = {};
+  LEER_ESTRICTO = true;
+  try {
+    leerBandeja().forEach(function(x){
+      claves[huella(claveEnlace(x.enlace))] = 1;
+      var kt = claveTituloCaptura(x.titulo); if (kt) claves[huella(kt)] = 1;
+    });
+  } finally { LEER_ESTRICTO = false; }
+  var lista = Object.keys(claves);
+  guardarIndice(lista);
+  return lista;
+}
+function claveTituloCaptura(t) {
+  t = String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  return t.length >= 20 ? 't:' + t : '';
+}
+
 function capturarFuentes() {
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(5000)) return {ok:false, error:'Ya hay una captura en curso. Intente en unos minutos.'};
@@ -2035,11 +2083,15 @@ function capturarFuentes() {
     var vistos = {};
     // Se evita repetir por enlace y también por título (la misma norma puede llegar
     // desde gob.pe y desde Google Noticias con enlaces distintos).
-    var claveTitulo = function(t){ t = String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim(); return t.length >= 20 ? 't:' + t : ''; };
-    LEER_ESTRICTO = true;
-    var bandeja;
-    try { bandeja = leerBandeja(); } finally { LEER_ESTRICTO = false; }
-    bandeja.forEach(function(x){ vistos[claveEnlace(x.enlace)] = true; var kt = claveTitulo(x.titulo); if (kt) vistos[kt] = true; });
+    var claveTitulo = claveTituloCaptura;
+    var indice = leerIndice();
+    if (!indice.length) indice = reconstruirIndice();
+    indice.forEach(function(h){ vistos[h] = true; });
+    var visto = function(k){ return k && vistos[huella(k)]; };
+    var marcar = function(k){ if (k) { var h = huella(k); if (!vistos[h]) { vistos[h] = true; indice.push(h); } } };
+    // La bandeja solo se usa para reemplazar versiones menos confiables de lo pendiente.
+    var bandeja = [];
+    try { bandeja = leerBandeja().filter(function(x){ return x.estado === 'Pendiente' || x.estado === 'En espera'; }); } catch (e) {}
     var fuentes = listarFuentes().fuentes.filter(function(f){ return f.activa && f.feed; });
     var nuevas = [], resumen = [];
     fuentes.forEach(function(f){
@@ -2072,9 +2124,9 @@ function capturarFuentes() {
           if (!esGobPe(f.feed) && !String(it.texto || '').trim() &&
               /^(resoluci[oó]n|decreto|ley|directiva|acuerdo|oficio|circular)\b[^:]{0,80}\bn\.?\s*[°º]?\s*\d/i.test(it.titulo || '')) return;
           var kt = claveTitulo(it.titulo);
-          if (!k || vistos[k] || (kt && vistos[kt])) return;
+          if (!k || visto(k) || visto(kt)) return;
           if (it.fecha && it.fecha.getTime() < limite) return;
-          vistos[k] = true; if (kt) vistos[kt] = true;
+          marcar(k); marcar(kt);
           var titulo = it.titulo || it.texto.slice(0, 120) || '(sin título)';
           nuevas.push({
             titulo: titulo.slice(0, 300), enlace: it.enlace || it.guid,
@@ -2100,7 +2152,7 @@ function capturarFuentes() {
     // Urpito evalúa la relevancia (si falla, quedan «Sin evaluar»)
     evaluarRelevancia(nuevas);
 
-    var creadas = 0;
+    var creadas = 0, descartadasAuto = 0;
     nuevas.forEach(function(x){
       var v = {};
       v[FBAN.titulo] = x.titulo; v[FBAN.enlace] = x.enlace; v[FBAN.fuente] = x.fuente; v[FBAN.fecha] = x.fecha;
@@ -2110,16 +2162,20 @@ function capturarFuentes() {
       // pero queda registrado para no volver a capturarlo y para poder revisarlo en QuintaDB.
       // Solo entra a la bandeja lo que Urpito ya calificó; lo demás queda «En espera»
       // y se vuelve a pedir a Urpito en cada revisión.
-      if (x.relevancia === 'No relevante') { v[FBAN.estado] = 'Descartada'; v[FBAN.revisado] = 'Urpito (automático)'; }
-      else if (!x.relevancia || x.relevancia === 'Sin evaluar') v[FBAN.estado] = 'En espera';
+      // Lo «No relevante» ya no se guarda como fila: queda solo en el índice para no volver a capturarlo.
+      if (x.relevancia === 'No relevante') { descartadasAuto++; return; }
+      if (!x.relevancia || x.relevancia === 'Sin evaluar') v[FBAN.estado] = 'En espera';
       else v[FBAN.estado] = 'Pendiente';
       v[FBAN.motivo] = x.motivo || ''; v[FBAN.sugerido] = x.sugerido || ''; v[FBAN.capturada] = hoyTxt;
       if (crearRegistroQuinta(ENTITY_BANDEJA, v).ok) creadas++;
     });
+    guardarIndice(indice);
+    var props0 = PropertiesService.getScriptProperties();
+    props0.setProperty('DESCARTADAS_AUTO', String(Number(props0.getProperty('DESCARTADAS_AUTO') || 0) + descartadasAuto));
     PropertiesService.getScriptProperties().setProperty('ULTIMA_CAPTURA', hoyTxt);
     var re = { evaluadas: 0 };
-    if ((new Date()).getTime() - ahora.getTime() < 180000) { try { re = reevaluarPendientes(20); } catch (e) {} }
-    return { ok: true, nuevas: creadas, reevaluadas: re.evaluadas, reemplazadas: dup.reemplazadas, duplicadas: dup.omitidas,
+    if ((new Date()).getTime() - ahora.getTime() < 180000) { try { re = reevaluarPendientes(20, true); } catch (e) {} }
+    return { ok: true, nuevas: creadas, descartadas_auto: descartadasAuto, reevaluadas: re.evaluadas, reemplazadas: dup.reemplazadas, duplicadas: dup.omitidas,
              fuentes: resumen, fecha: hoyTxt };
   } finally {
     lock.releaseLock();

@@ -395,6 +395,8 @@ body{background:#CBD5E1;padding:24px 16px;font-family:"IBM Plex Sans",sans-serif
 .crit-niveles{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin:6px 0 12px;font-size:16px;}
 .ban-crit{margin:-4px 0 14px;display:flex;flex-wrap:wrap;align-items:center;gap:8px;}
 .ban-puntaje{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;margin:4px 0 8px;font-size:15px;color:#334155;}
+.ban-resumen{font-size:16px;line-height:1.5;color:#1e293b;background:#F8FAFC;border-left:4px solid var(--primary);border-radius:6px;padding:8px 12px;margin:0 0 8px;}
+.ban-resumen-sin{border-left-color:#CBD5E1;color:var(--muted);}
 .ban-pt-total{background:var(--primary);color:white;border-radius:8px;padding:3px 10px;}
 .ban-pt{background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:2px 8px;}
 .ban-pt-n{color:var(--muted);}
@@ -2429,7 +2431,7 @@ function banTarjeta(x){
     "<span class='ban-meta'>" + esc(x.fuente || "") + (x.fecha ? " · " + esc(x.fecha) : "") + "</span></div>" +
     "<div class='ban-orig'>" + esc(x.titulo) + "</div>" +
     (banEsNorma(x) ? "<div class='ban-sumilla'><b>Qué dispone:</b> " + esc(String(x.texto).split(/\n\nDocumento:/)[0]) + "</div>" : "") +
-    banPuntajeHtml(x.puntaje) +
+    banPuntajeHtml(x.puntaje, x.relevancia) +
     (x.motivo ? "<div class='urp-porque'><b>Urpito:</b> " + esc(x.motivo) + "</div>" : "") +
     (x.texto ? "<details class='ban-texto'><summary>Leer el texto capturado</summary><div>" + esc(x.texto).replace(/\n/g, "<br>") + "</div></details>" : "") +
     "<label for='ban-t-" + id + "'>Título con el que se publicará</label>" +
@@ -2694,12 +2696,21 @@ function verCriterios(){
   }
   ov.classList.add("open");
 }
-function banPuntajeHtml(p){
-  if(!p) return "";
+// Resumen en palabras del puntaje: por qué quedó en ese nivel.
+function banResumenPuntaje(p, nivel){
+  var A = ["no afecta a la Facultad", "tema lejano a la Facultad", "afecta a la educación superior o a la ingeniería en general", "afecta directamente a la Facultad, a la URP o a todas las universidades"];
+  var F = ["", "fuente no verificada", "medio de comunicación confiable", "fuente oficial"];
+  var G = ["sin vínculo con el SGOE", "vínculo general con la calidad educativa", "vinculada a " + (p.sgoe_ref || "un elemento del SGOE"), "vinculada a varios elementos del SGOE" + (p.sgoe_ref ? " (" + p.sgoe_ref + ")" : "")];
+  var U = ["solo informativa", "conviene seguirla", "anuncia cambios próximos", "exige actuar: obligación nueva, plazo o entrada en vigencia"];
+  return "<div class='ban-resumen'><b>Relevancia " + esc(String(nivel || "").toLowerCase()) + " (" + p.total + " de 12 puntos):</b> " +
+    esc([A[p.alcance], F[p.fuente], G[p.sgoe], U[p.urgencia]].filter(Boolean).join("; ")) + ".</div>";
+}
+function banPuntajeHtml(p, nivel){
+  if(!p) return "<div class='ban-resumen ban-resumen-sin'>Aún sin puntaje: se calificó con el método anterior. Se recalificará en la próxima revisión automática (o pulse «Recalificar con la rúbrica»).</div>";
   var parte = function(n, v, extra){ return "<span class='ban-pt'><span class='ban-pt-n'>" + n + "</span> <b>" + v + "</b>/3" + (extra ? " <span class='ban-pt-x'>(" + esc(extra) + ")</span>" : "") + "</span>"; };
   return "<div class='ban-puntaje'><span class='ban-pt-total'>Puntaje <b>" + p.total + "</b>/12</span>" +
     parte("Alcance", p.alcance) + parte("Fuente", p.fuente) + parte("SGOE", p.sgoe, p.sgoe_ref) + parte("Urgencia", p.urgencia) +
-    "<button type='button' class='crit-mini' onclick='verCriterios()'>¿Cómo se calcula?</button></div>";
+    "<button type='button' class='crit-mini' onclick='verCriterios()'>¿Cómo se calcula?</button></div>" + banResumenPuntaje(p, nivel);
 }
 
 // Reenvía por correo la notificación de una noticia ya publicada (solo admin).
